@@ -12,6 +12,8 @@ import {
   uploadContractDocument,
 } from './contractsApi'
 import PageBackButton from '../../components/layout/PageBackButton'
+import ContractTemplateDocument from './ContractTemplateDocument'
+import ContractTemplateFields, { createEmptyContractTemplateData } from './ContractTemplateFields'
 import './ContractsPage.css'
 
 const typeLabels = { STAGE: 'Stage', CDD: 'CDD', CDI: 'CDI' }
@@ -39,7 +41,21 @@ function emptyForm() {
     probationPeriod: '',
     baseSalaryAmount: '',
     monthlyBonusAmount: '',
+    workplace: '',
+    bonusDetails: '',
+    otherBenefits: '',
+    templateData: createEmptyContractTemplateData(),
   }
+}
+
+function normalizeEmployeeName(value) {
+  return value
+    .normalize('NFD')
+    .replace(/\p{Diacritic}/gu, '')
+    .toLocaleLowerCase('fr-FR')
+    .replace(/\b(m|mme|mademoiselle)\b/g, '')
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim()
 }
 
 function canEditContract(user, contract) {
@@ -55,9 +71,12 @@ function ContractsPage({ currentUser, onNavigate }) {
   const [selectedContract, setSelectedContract] = useState(null)
   const [documents, setDocuments] = useState([])
   const [history, setHistory] = useState([])
+  const [previewContract, setPreviewContract] = useState(null)
   const [form, setForm] = useState(emptyForm)
   const [isEditing, setIsEditing] = useState(false)
   const [isCreating, setIsCreating] = useState(false)
+  const [isImportingPdf, setIsImportingPdf] = useState(false)
+  const [isPdfDragging, setIsPdfDragging] = useState(false)
   const [uploadsEnabled, setUploadsEnabled] = useState(false)
   const [filter, setFilter] = useState({ query: '', type: '', status: '' })
   const [isLoading, setIsLoading] = useState(true)
@@ -116,6 +135,15 @@ function ContractsPage({ currentUser, onNavigate }) {
     return () => { isMounted = false }
   }, [canManage, currentUser.id])
 
+  useEffect(() => {
+    if (previewContract) {
+      document.querySelector('.contract-preview-page')?.scrollIntoView({
+        behavior: 'smooth',
+        block: 'start',
+      })
+    }
+  }, [previewContract])
+
   async function selectContract(contract) {
     setSelectedContract(contract)
     setIsCreating(false)
@@ -145,6 +173,10 @@ function ContractsPage({ currentUser, onNavigate }) {
       employeeId: employee?.id || '',
       department: employee?.department || '',
       jobTitle: employee?.jobTitle || '',
+      templateData: {
+        ...emptyForm().templateData,
+        studentNumber: employee?.employeeId || '',
+      },
     })
     setIsCreating(true)
     setIsEditing(false)
@@ -156,6 +188,100 @@ function ContractsPage({ currentUser, onNavigate }) {
       formElement.scrollIntoView({ behavior: 'smooth', block: 'start' });
     }
   }, 100);
+  }
+
+  async function importContractPdf(file) {
+    if (!file) return
+    if (!file.name.toLocaleLowerCase('fr-FR').endsWith('.pdf') && file.type !== 'application/pdf') {
+      setError('Déposez un fichier PDF.')
+      return
+    }
+    if (file.size > 10 * 1024 * 1024) {
+      setError('Le PDF ne peut pas dépasser 10 Mo.')
+      return
+    }
+
+    setIsImportingPdf(true)
+    setError('')
+    setSuccess('')
+    try {
+      const { extractContractPdf } = await import('./contractPdfImport')
+      const imported = await extractContractPdf(file)
+      const importedName = normalizeEmployeeName(imported.employeeName)
+      const employee = importedName
+        ? employees.find((item) => normalizeEmployeeName(`${item.firstName} ${item.lastName}`) === importedName)
+          || employees.find((item) => normalizeEmployeeName(`${item.lastName} ${item.firstName}`) === importedName)
+        : null
+      const existingContract = employee
+        ? contracts.find((contract) => contract.employeeId === employee.id)
+        : null
+
+      if (existingContract && !canEditContract(currentUser, existingContract)) {
+        throw new Error('Ce compte possède déjà un contrat que votre profil ne peut pas modifier.')
+      }
+
+      const defaults = emptyForm()
+      const initialForm = existingContract
+        ? {
+            ...defaults,
+            employeeId: existingContract.employeeId,
+            type: existingContract.type,
+            startDate: existingContract.startDate,
+            endDate: existingContract.endDate || '',
+            jobTitle: existingContract.jobTitle,
+            department: existingContract.department,
+            probationPeriod: existingContract.probationPeriod || '',
+            baseSalaryAmount: existingContract.baseSalaryAmount?.toString() || '',
+            monthlyBonusAmount: existingContract.monthlyBonusAmount?.toString() || '',
+            workplace: existingContract.workplace || '',
+            bonusDetails: existingContract.bonusDetails || '',
+            otherBenefits: existingContract.otherBenefits || '',
+            templateData: { ...defaults.templateData, ...existingContract.templateData },
+          }
+        : {
+            ...defaults,
+            employeeId: employee?.id || '',
+            department: employee?.department || '',
+            jobTitle: employee?.jobTitle || '',
+            templateData: {
+              ...defaults.templateData,
+              studentNumber: employee?.employeeId || '',
+            },
+          }
+      const { templateData: importedTemplateData = {}, ...importedCoreValues } = imported.values
+      const nextForm = {
+        ...initialForm,
+        ...importedCoreValues,
+        employeeId: employee?.id || initialForm.employeeId,
+        type: imported.type || existingContract?.type || initialForm.type,
+        templateData: { ...initialForm.templateData, ...importedTemplateData },
+      }
+      if (nextForm.type === 'STAGE' && !nextForm.baseSalaryAmount) nextForm.baseSalaryAmount = '0'
+
+      setSelectedContract(existingContract || null)
+      setDocuments([])
+      setHistory([])
+      setForm(nextForm)
+      setIsCreating(!existingContract)
+      setIsEditing(Boolean(existingContract))
+      const filledCount = Object.values(importedCoreValues).filter(Boolean).length
+        + Object.keys(importedTemplateData).length
+      const typeNotice = imported.type ? typeLabels[imported.type] : 'type non reconnu'
+      const employeeNotice = employee
+        ? `Employé sélectionné : ${employee.firstName} ${employee.lastName}.`
+        : 'Sélectionnez l’employé dans le formulaire.'
+      setSuccess(
+        `${filledCount} champ(s) prérempli(s) à partir du PDF (${typeNotice}). ${employeeNotice} Vérifiez les informations avant d’enregistrer.`,
+      )
+      window.setTimeout(() => {
+        document.getElementById('contract-form')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+      }, 100)
+    } catch (importError) {
+      setError(importError.message)
+    } finally {
+      setIsImportingPdf(false)
+      setIsPdfDragging(false)
+    }
   }
 
   function beginEdit() {
@@ -170,6 +296,10 @@ function ContractsPage({ currentUser, onNavigate }) {
       probationPeriod: selectedContract.probationPeriod || '',
       baseSalaryAmount: selectedContract.baseSalaryAmount?.toString() || '',
       monthlyBonusAmount: selectedContract.monthlyBonusAmount?.toString() || '',
+      workplace: selectedContract.workplace || '',
+      bonusDetails: selectedContract.bonusDetails || '',
+      otherBenefits: selectedContract.otherBenefits || '',
+      templateData: selectedContract.templateData || {},
     })
     setIsEditing(true)
     setIsCreating(false)
@@ -179,6 +309,30 @@ function ContractsPage({ currentUser, onNavigate }) {
     setForm((current) => ({ ...current, [field]: value }))
   }
 
+  function updateTemplateData(field, value) {
+    setForm((current) => ({
+      ...current,
+      templateData: { ...current.templateData, [field]: value },
+    }))
+  }
+
+  function changeContractType(type) {
+    setForm((current) => ({
+      ...current,
+      type,
+      endDate: type === 'CDI' ? '' : current.endDate,
+      baseSalaryAmount: type === 'STAGE'
+        ? '0'
+        : current.type === 'STAGE' && current.baseSalaryAmount === '0'
+          ? ''
+          : current.baseSalaryAmount,
+      templateData: {
+        ...emptyForm().templateData,
+        ...current.templateData,
+      },
+    }))
+  }
+
   function chooseEmployee(employeeId) {
     const employee = employees.find((item) => item.id === employeeId)
     setForm((current) => ({
@@ -186,7 +340,23 @@ function ContractsPage({ currentUser, onNavigate }) {
       employeeId,
       department: employee?.department || current.department,
       jobTitle: employee?.jobTitle || current.jobTitle,
+      templateData: {
+        ...current.templateData,
+        studentNumber: employee?.employeeId || current.templateData.studentNumber || '',
+      },
     }))
+  }
+
+  function previewCurrentForm() {
+    const employee = employees.find((item) => item.id === form.employeeId)
+    setPreviewContract({
+      ...form,
+      employeeName: employee
+        ? `${employee.firstName} ${employee.lastName}`
+        : selectedContract?.employeeName || '',
+      employeeNumber: employee?.employeeId || form.templateData.studentNumber || '',
+      templateData: form.templateData || {},
+    })
   }
 
   async function submitContract(event) {
@@ -197,8 +367,12 @@ function ContractsPage({ currentUser, onNavigate }) {
     const payload = {
       ...form,
       endDate: form.type === 'CDI' ? null : form.endDate || null,
-      baseSalaryAmount: form.baseSalaryAmount === '' ? null : Number(form.baseSalaryAmount),
-      monthlyBonusAmount: form.monthlyBonusAmount === '' ? null : Number(form.monthlyBonusAmount),
+      baseSalaryAmount: form.type === 'STAGE'
+        ? 0
+        : form.baseSalaryAmount === '' ? null : Number(form.baseSalaryAmount),
+      monthlyBonusAmount: form.type === 'STAGE' || form.monthlyBonusAmount === ''
+        ? null
+        : Number(form.monthlyBonusAmount),
     }
     try {
       const saved = isCreating
@@ -263,6 +437,9 @@ function ContractsPage({ currentUser, onNavigate }) {
       && (!filter.type || contract.type === filter.type)
       && (!filter.status || contract.status === filter.status)
   }), [contracts, filter])
+  const requireTemplateFields = isCreating
+    || Boolean(selectedContract?.templateData && Object.keys(selectedContract.templateData).length > 0)
+    || Boolean(isEditing && selectedContract && form.type !== selectedContract.type)
 
   if (isLoading) {
     return <section className="content-page"><p role="status">Chargement des contrats</p></section>
@@ -270,6 +447,30 @@ function ContractsPage({ currentUser, onNavigate }) {
 
   return (
     <section className="content-page contracts-page">
+      {previewContract ? (
+        <section className="contract-preview-page" aria-label="Aperçu du contrat">
+          <header className="contract-preview-toolbar">
+            <div className="contract-preview-toolbar-copy">
+              <p className="eyebrow">APERÇU DU CONTRAT</p>
+              <p>Vérifiez le document, puis imprimez-le ou enregistrez-le en PDF.</p>
+            </div>
+            <div>
+              <button type="button" onClick={() => window.print()}>Imprimer / enregistrer en PDF</button>
+              <button
+                type="button"
+                className="contracts-secondary-button"
+                onClick={() => setPreviewContract(null)}
+              >
+                {isCreating || isEditing ? 'Retour au formulaire' : 'Retour au contrat'}
+              </button>
+            </div>
+          </header>
+          <div className="contract-preview-page-document">
+            <ContractTemplateDocument contract={previewContract} />
+          </div>
+        </section>
+      ) : (
+        <>
       <header className="contracts-heading">
         <div>
           <p className="eyebrow">RESSOURCES HUMAINES</p>
@@ -295,6 +496,42 @@ function ContractsPage({ currentUser, onNavigate }) {
       )}
       {error && <p className="contracts-message is-error" role="alert">{error}</p>}
       {success && <p className="contracts-message is-success" role="status">{success}</p>}
+
+      {canManage && !isCreating && !isEditing && (
+        <section
+          className={`contract-import-zone${isPdfDragging ? ' is-dragging' : ''}`}
+          onDragOver={(event) => {
+            event.preventDefault()
+            setIsPdfDragging(true)
+          }}
+          onDragLeave={(event) => {
+            if (!event.currentTarget.contains(event.relatedTarget)) setIsPdfDragging(false)
+          }}
+          onDrop={(event) => {
+            event.preventDefault()
+            setIsPdfDragging(false)
+            importContractPdf(event.dataTransfer.files?.[0])
+          }}
+        >
+          <div>
+            <h2>Préremplir un contrat depuis un PDF</h2>
+            <p>Déposez le contrat de l’employé ici ou choisissez un fichier PDF (10 Mo maximum).</p>
+            <small>Le texte est extrait dans votre navigateur. Le fichier n’est pas envoyé ni ajouté aux documents signés.</small>
+          </div>
+          <label className="contract-import-button">
+            {isImportingPdf ? 'Analyse du PDF…' : 'Choisir un PDF'}
+            <input
+              accept="application/pdf,.pdf"
+              disabled={isImportingPdf}
+              onChange={(event) => {
+                importContractPdf(event.target.files?.[0])
+                event.target.value = ''
+              }}
+              type="file"
+            />
+          </label>
+        </section>
+      )}
 
       {canManage && (
         <section className="contracts-missing-panel" aria-labelledby="contracts-missing-title">
@@ -327,7 +564,7 @@ function ContractsPage({ currentUser, onNavigate }) {
       )}
 
       {(isCreating || isEditing) && (
-        <form id="contract-form" onSubmit={submitContract}>
+        <form className="contract-form" id="contract-form" onSubmit={submitContract}>
           <div className="contract-form-heading">
             <h2>{isCreating ? 'Créer un contrat brouillon' : 'Modifier le contrat'}</h2>
             <button type="button" className="contracts-secondary-button" onClick={() => { setIsCreating(false); setIsEditing(false) }}>
@@ -349,7 +586,7 @@ function ContractsPage({ currentUser, onNavigate }) {
           ) : <p className="contract-form-employee">{selectedContract?.employeeName}</p>}
           <label>
             Type
-            <select required value={form.type} onChange={(event) => updateForm('type', event.target.value)}>
+            <select required value={form.type} onChange={(event) => changeContractType(event.target.value)}>
               <option value="STAGE">Stage</option><option value="CDD">CDD</option><option value="CDI">CDI</option>
             </select>
           </label>
@@ -364,39 +601,72 @@ function ContractsPage({ currentUser, onNavigate }) {
             </label>
           )}
           <label>
-            Poste
+            {form.type === 'STAGE' ? 'Intitulé de la mission' : 'Poste'}
             <input required maxLength="160" value={form.jobTitle} onChange={(event) => updateForm('jobTitle', event.target.value)} />
           </label>
           <label>
-            Service
+            {form.type === 'STAGE' ? 'Service / direction d’accueil' : 'Service'}
             <input required maxLength="160" value={form.department} onChange={(event) => updateForm('department', event.target.value)} />
           </label>
-          <label>
-            Période d’essai (durée et unité)
-            <input maxLength="100" value={form.probationPeriod} onChange={(event) => updateForm('probationPeriod', event.target.value)} />
-          </label>
-          <label>
-            Rémunération de base mensuelle (FCFA)
-            <input
-              min="0"
-              required
-              step="1"
-              type="number"
-              value={form.baseSalaryAmount}
-              onChange={(event) => updateForm('baseSalaryAmount', event.target.value)}
-            />
-          </label>
-          <label className="contract-notes-field">
-            Détail des primes fixes
-            <textarea
-              maxLength="2000"
-              rows="2"
-              value={form.bonusDetails}
-              onChange={(event) => updateForm('bonusDetails', event.target.value)}
-              placeholder="Indiquer les primes incluses dans le total ci-dessus"
-            />
-          </label>
-          <button type="submit" disabled={isSaving}>{isSaving ? 'Enregistrement…' : 'Enregistrer le brouillon'}</button>
+          {form.type !== 'STAGE' && (
+            <label>
+              Lieu de travail
+              <input required maxLength="200" value={form.workplace} onChange={(event) => updateForm('workplace', event.target.value)} />
+            </label>
+          )}
+          {form.type !== 'STAGE' && (
+            <label>
+              Période d’essai
+              <input required maxLength="100" value={form.probationPeriod} onChange={(event) => updateForm('probationPeriod', event.target.value)} />
+            </label>
+          )}
+          {form.type !== 'STAGE' && (
+            <>
+              <label>
+                Rémunération de base mensuelle (FCFA)
+                <input
+                  min="0"
+                  required
+                  step="1"
+                  type="number"
+                  value={form.baseSalaryAmount}
+                  onChange={(event) => updateForm('baseSalaryAmount', event.target.value)}
+                />
+              </label>
+              <label>
+                Primes fixes mensuelles (FCFA)
+                <input
+                  min="0"
+                  step="1"
+                  type="number"
+                  value={form.monthlyBonusAmount}
+                  onChange={(event) => updateForm('monthlyBonusAmount', event.target.value)}
+                />
+              </label>
+              <label className="contract-field-wide">
+                Détail des primes et autres avantages
+                <textarea
+                  maxLength="2000"
+                  rows="2"
+                  value={form.bonusDetails}
+                  onChange={(event) => updateForm('bonusDetails', event.target.value)}
+                  placeholder="Transport, logement, ancienneté, rendement…"
+                />
+              </label>
+            </>
+          )}
+          <ContractTemplateFields
+            type={form.type}
+            templateData={form.templateData}
+            onChange={updateTemplateData}
+            requireFields={requireTemplateFields}
+          />
+          <div className="contract-form-actions">
+            <button type="button" className="contracts-secondary-button" onClick={previewCurrentForm}>
+              Prévisualiser le modèle
+            </button>
+            <button type="submit" disabled={isSaving}>{isSaving ? 'Enregistrement…' : 'Enregistrer le brouillon'}</button>
+          </div>
         </form>
       )}
 
@@ -453,6 +723,13 @@ function ContractsPage({ currentUser, onNavigate }) {
                 </div>
                 <div className="contract-detail-actions">
                   <PageBackButton onClick={() => setSelectedContract(null)}>Retour  la liste</PageBackButton>
+                  <button
+                    type="button"
+                    className="contracts-secondary-button"
+                    onClick={() => setPreviewContract(selectedContract)}
+                  >
+                    Prévisualiser / imprimer
+                  </button>
                   {canEditContract(currentUser, selectedContract) && (
                     <button type="button" className="contracts-secondary-button" onClick={beginEdit}>Modifier</button>
                   )}
@@ -474,18 +751,27 @@ function ContractsPage({ currentUser, onNavigate }) {
                 <div><dt>Responsable</dt><dd>{selectedContract.supervisorName}</dd></div>
                 <div><dt>Période d’essai</dt><dd>{selectedContract.probationPeriod || '—'}</dd></div>
                 <div><dt>Lieu de travail</dt><dd>{selectedContract.workplace || ''}</dd></div>
-                <div>
-                  <dt>Rémunération de base mensuelle</dt>
-                  <dd>{selectedContract.baseSalaryAmount == null
-                    ? 'Non renseignée'
-                    : `${new Intl.NumberFormat('fr-FR').format(Number(selectedContract.baseSalaryAmount))} FCFA`}</dd>
-                </div>
-                <div>
-                  <dt>Primes fixes mensuelles</dt>
-                  <dd>{selectedContract.monthlyBonusAmount == null
-                    ? 'Aucune renseignée'
-                    : `${new Intl.NumberFormat('fr-FR').format(Number(selectedContract.monthlyBonusAmount))} FCFA`}</dd>
-                </div>
+                {selectedContract.type !== 'STAGE' ? (
+                  <>
+                    <div>
+                      <dt>Rémunération de base mensuelle</dt>
+                      <dd>{selectedContract.baseSalaryAmount == null
+                        ? 'Non renseignée'
+                        : `${new Intl.NumberFormat('fr-FR').format(Number(selectedContract.baseSalaryAmount))} FCFA`}</dd>
+                    </div>
+                    <div>
+                      <dt>Primes fixes mensuelles</dt>
+                      <dd>{selectedContract.monthlyBonusAmount == null
+                        ? 'Aucune renseignée'
+                        : `${new Intl.NumberFormat('fr-FR').format(Number(selectedContract.monthlyBonusAmount))} FCFA`}</dd>
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <div><dt>Gratification mensuelle</dt><dd>{selectedContract.templateData?.monthlyGratificationAmount ? `${new Intl.NumberFormat('fr-FR').format(Number(selectedContract.templateData.monthlyGratificationAmount))} FCFA` : 'Aucune'}</dd></div>
+                    <div><dt>Indemnité de transport</dt><dd>{selectedContract.templateData?.transportAllowanceAmount ? `${new Intl.NumberFormat('fr-FR').format(Number(selectedContract.templateData.transportAllowanceAmount))} FCFA` : 'Aucune'}</dd></div>
+                  </>
+                )}
                 <div><dt>Ancienneté sur le contrat actuel</dt><dd>{formatDate(selectedContract.startDate)} → aujourd’hui</dd></div>
               </dl>
               {(selectedContract.bonusDetails || selectedContract.otherBenefits) && (
@@ -535,6 +821,8 @@ function ContractsPage({ currentUser, onNavigate }) {
           )}
         </article>
       </div>
+        </>
+      )}
     </section>
   )
 }

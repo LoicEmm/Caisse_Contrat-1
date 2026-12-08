@@ -36,7 +36,6 @@ const PUBLIC_AUTH_PATHS = [
   '/connexion',
   '/connexion-validateur',
   '/mot-de-passe-oublie',
-  '/activation',
 ]
 
 // Délai maximum d'attente de la déconnexion au démarrage
@@ -59,6 +58,7 @@ function PageContent({
   user,
   navigateToPage,
   supportingDocumentsFocusId,
+  cashRequestFocusId,
   pendingRegularizationRequestId,
   clearPendingRegularizationRequest,
   openRegularizationFromDocuments,
@@ -83,6 +83,7 @@ function PageContent({
     return (
       <CashRequestsPage
         currentUser={user}
+        focusRequestId={cashRequestFocusId}
         onNavigate={navigateToPage}
         view={page.id === 'bons_caisse' ? 'vouchers' : undefined}
         initialRegularizationRequestId={pendingRegularizationRequestId}
@@ -131,6 +132,7 @@ function App() {
   const [isCheckingSession, setIsCheckingSession] = useState(true)
   const [sessionError, setSessionError] = useState('')
   const [supportingDocumentsFocusId, setSupportingDocumentsFocusId] = useState('')
+  const [cashRequestFocusId, setCashRequestFocusId] = useState('')
   const [pendingRegularizationRequestId, setPendingRegularizationRequestId] = useState('')
   const startupLogoutStarted = useRef(false)
 
@@ -168,12 +170,18 @@ function App() {
     setSupportingDocumentsFocusId(
       destination === 'justificatifs' ? options.requestId || '' : '',
     )
+    setCashRequestFocusId(
+      destination === 'demandes' || destination === 'bons_caisse'
+        ? options.requestId || ''
+        : '',
+    )
 
     navigate(getPagePath(destination))
   }
 
   function openRegularizationFromDocuments(requestId) {
     setSupportingDocumentsFocusId('')
+    setCashRequestFocusId('')
     setPendingRegularizationRequestId(requestId)
     navigate(getPagePath(user?.role === 'ADMINISTRATEUR' ? 'team' : 'bons_caisse'))
   }
@@ -234,6 +242,7 @@ function App() {
     }
     setUser(null)
     setSupportingDocumentsFocusId('')
+    setCashRequestFocusId('')
     setPendingRegularizationRequestId('')
     navigate('/connexion', { replace: true })
   }
@@ -246,13 +255,16 @@ function App() {
     return <main className="session-loading" role="alert">{sessionError}</main>
   }
 
+  if (location.pathname === '/activation') {
+    return <AccountActivationPage currentUser={user} />
+  }
+
   // =========================================================================
   // 1. VISITEUR NON CONNECTÉ : affiche les pages publiques de connexion et de récupération du mot de passe
   // =========================================================================
   if (!user) {
     return (
       <Routes>
-        <Route path="/activation" element={<AccountActivationPage />} />
         {/* Page de connexion classique */}
         <Route
           path="/connexion"
@@ -326,6 +338,7 @@ function App() {
                 user={user}
                 navigateToPage={navigateToPage}
                 supportingDocumentsFocusId={supportingDocumentsFocusId}
+                cashRequestFocusId={cashRequestFocusId}
                 pendingRegularizationRequestId={pendingRegularizationRequestId}
                 clearPendingRegularizationRequest={clearPendingRegularizationRequest}
                 openRegularizationFromDocuments={openRegularizationFromDocuments}

@@ -252,6 +252,11 @@ public class CashReturnService {
         requireRecentReauthentication(reauthenticatedAt, now);
         UserSignature signature = signatures.findById(actor.getId())
                 .orElseThrow(() -> new IllegalArgumentException("Enregistrez votre signature avant de viser le bon."));
+        if (signatures.existsByUserIdNotAndSignaturePng(actor.getId(), signature.getSignaturePng())) {
+            throw new ResponseStatusException(
+                    HttpStatus.FORBIDDEN,
+                    "Cette signature est déjà associée à un autre compte. Enregistrez une signature personnelle.");
+        }
         CashEntryVoucherVisa visa = new CashEntryVoucherVisa(
                 UUID.randomUUID(),
                 voucher,

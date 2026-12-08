@@ -10,7 +10,9 @@ import com.example.backend.accounts.AccountStatus;
 import com.example.backend.accounts.UserAccount;
 import com.example.backend.accounts.UserAccountRepository;
 import com.example.backend.cash.AntivirusScanner;
+import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
@@ -66,6 +68,34 @@ class ContractServiceTests {
                 () -> service.update(accountId, payload, "accountant@example.test"));
 
         assertEquals(HttpStatus.FORBIDDEN, exception.getStatusCode());
+    }
+
+    @Test
+    void rejectsOversizedContractTemplateData() {
+        UserAccount accountant = activeAccount(AccountRole.COMPTABLE);
+        when(accounts.findByEmailIgnoreCase("accountant@example.test")).thenReturn(Optional.of(accountant));
+        ContractPayload payload = new ContractPayload(
+                UUID.randomUUID(),
+                ContractType.CDI,
+                LocalDate.of(2026, 1, 1),
+                null,
+                "Développeur",
+                "Informatique",
+                null,
+                null,
+                null,
+                null,
+                BigDecimal.ZERO,
+                null,
+                null,
+                null,
+                Map.of("duties", "x".repeat(4001)));
+
+        IllegalArgumentException exception = assertThrows(
+                IllegalArgumentException.class,
+                () -> service.create(payload, "accountant@example.test"));
+
+        assertEquals("Un champ du modèle de contrat est invalide ou trop long.", exception.getMessage());
     }
 
     private UserAccount activeAccount(AccountRole role) {

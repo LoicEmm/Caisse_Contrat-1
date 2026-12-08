@@ -14,7 +14,10 @@ import jakarta.persistence.Version;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.util.Map;
 import java.util.UUID;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
 
 @Entity
 @Table(name = "employment_contracts")
@@ -69,6 +72,10 @@ public class EmploymentContract {
     @Column(name = "other_benefits", length = 2000)
     private String otherBenefits;
 
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(name = "template_data", nullable = false, columnDefinition = "jsonb")
+    private Map<String, String> templateData = Map.of();
+
     @Column(name = "internal_notes", length = 2000)
     private String internalNotes;
 
@@ -107,6 +114,7 @@ public class EmploymentContract {
             BigDecimal monthlyBonusAmount,
             String bonusDetails,
             String otherBenefits,
+            Map<String, String> templateData,
             UUID createdById,
             Instant now) {
         this.id = id;
@@ -115,7 +123,7 @@ public class EmploymentContract {
         this.createdById = createdById;
         this.createdAt = now;
         update(type, startDate, endDate, jobTitle, department, probationPeriod, workplace, supervisor,
-                internalNotes, baseSalaryAmount, monthlyBonusAmount, bonusDetails, otherBenefits, now);
+                internalNotes, baseSalaryAmount, monthlyBonusAmount, bonusDetails, otherBenefits, templateData, now);
     }
 
     public void update(
@@ -132,6 +140,7 @@ public class EmploymentContract {
             BigDecimal monthlyBonusAmount,
             String bonusDetails,
             String otherBenefits,
+            Map<String, String> templateData,
             Instant now) {
         this.type = type;
         this.startDate = startDate;
@@ -145,6 +154,7 @@ public class EmploymentContract {
         this.monthlyBonusAmount = monthlyBonusAmount;
         this.bonusDetails = normalizeOptional(bonusDetails);
         this.otherBenefits = normalizeOptional(otherBenefits);
+        this.templateData = templateData == null ? Map.of() : Map.copyOf(templateData);
         this.internalNotes = internalNotes == null || internalNotes.isBlank() ? null : internalNotes.trim();
         this.updatedAt = now;
     }
@@ -213,6 +223,10 @@ public class EmploymentContract {
 
     public String getOtherBenefits() {
         return otherBenefits;
+    }
+
+    public Map<String, String> getTemplateData() {
+        return templateData;
     }
 
     public String getInternalNotes() {

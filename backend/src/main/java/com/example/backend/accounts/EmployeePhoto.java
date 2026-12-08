@@ -38,6 +38,10 @@ public class EmployeePhoto {
 
     public EmployeePhoto(UserAccount account, byte[] data, String contentType, Instant updatedAt) {
         this.account = account;
+        update(data, contentType, updatedAt);
+    }
+
+    void update(byte[] data, String contentType, Instant updatedAt) {
         this.data = data.clone();
         this.contentType = contentType;
         this.updatedAt = updatedAt;

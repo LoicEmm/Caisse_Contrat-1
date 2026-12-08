@@ -127,6 +127,7 @@ public class ContractService {
                 payload.monthlyBonusAmount(),
                 payload.bonusDetails(),
                 payload.otherBenefits(),
+                payload.templateData(),
                 actor.getId(),
                 now);
         contracts.save(contract);
@@ -161,6 +162,7 @@ public class ContractService {
                 payload.monthlyBonusAmount(),
                 payload.bonusDetails(),
                 payload.otherBenefits(),
+                payload.templateData(),
                 clock.instant());
         recordEvent(contract.getId(), actor, "CONTRACT_UPDATED");
         return toResponse(contract, actor);
@@ -297,7 +299,8 @@ public class ContractService {
                 showInternalNotes ? contract.getInternalNotes() : null,
                 documentCount,
                 contract.getCreatedAt(),
-                contract.getUpdatedAt());
+                contract.getUpdatedAt(),
+                contract.getTemplateData());
     }
 
     private void requireContractAccess(UserAccount actor) {
@@ -384,6 +387,7 @@ public class ContractService {
                 || payload.baseSalaryAmount().stripTrailingZeros().scale() > 0) {
             throw new IllegalArgumentException("Les champs obligatoires du contrat doivent etre renseignes.");
         }
+        validateTemplateData(payload.templateData());
         boolean fixedTerm = payload.type() == ContractType.CDD || payload.type() == ContractType.STAGE;
         if (fixedTerm != (payload.endDate() != null)) {
             throw new IllegalArgumentException("La date de fin est obligatoire pour un CDD ou un stage et interdite pour un CDI.");
@@ -400,6 +404,28 @@ public class ContractService {
                 || (payload.bonusDetails() != null && payload.bonusDetails().length() > 2000)
                 || (payload.otherBenefits() != null && payload.otherBenefits().length() > 2000)) {
             throw new IllegalArgumentException("Les champs de notes et d'avantages sont limites a 2 000 caracteres.");
+        }
+    }
+
+    private void validateTemplateData(java.util.Map<String, String> templateData) {
+        if (templateData == null) {
+            return;
+        }
+        if (templateData.size() > 64) {
+            throw new IllegalArgumentException("Le modèle contient trop de champs personnalisés.");
+        }
+        int totalLength = 0;
+        for (var entry : templateData.entrySet()) {
+            String key = entry.getKey();
+            String value = entry.getValue();
+            if (key == null || key.isBlank() || key.length() > 80
+                    || value == null || value.length() > 4000) {
+                throw new IllegalArgumentException("Un champ du modèle de contrat est invalide ou trop long.");
+            }
+            totalLength += value.length();
+            if (totalLength > 30000) {
+                throw new IllegalArgumentException("Le contenu personnalisé du contrat est trop volumineux.");
+            }
         }
     }
 

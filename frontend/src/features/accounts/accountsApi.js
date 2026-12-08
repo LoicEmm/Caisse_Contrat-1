@@ -15,6 +15,12 @@ export function createAccount(account) {
   })
 }
 
+export function createAccountActivationLink(id) {
+  return apiRequest(`/api/accounts/${id}/activation-link`, {
+    method: 'POST',
+  })
+}
+
 export function archiveAccount(id) {
   return apiRequest(`/api/accounts/${id}`, {
     method: 'DELETE',

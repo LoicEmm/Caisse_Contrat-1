@@ -8,7 +8,7 @@ import {
   signEntryVoucher,
 } from '../api/cashRequestsApi'
 import { getSupportingDocuments } from '../api/supportingDocumentsApi'
-import { getOwnSignature, reauthenticate, saveOwnSignature } from '../../auth/authApi'
+import { getOwnSignature, reauthenticate } from '../../auth/authApi'
 import './RegularizationPanel.css'
 
 const amountFormatter = new Intl.NumberFormat('fr-FR')
@@ -22,9 +22,9 @@ const fundOriginLabels = {
   DG: 'DG',
 }
 const visaLabels = {
-  BENEFICIAIRE: 'Bénéficiaire',
-  CAISSE: 'Caisse',
   DIRECTION: 'La Direction',
+  CAISSE: 'La Caisse',
+  BENEFICIAIRE: 'Le bénéficiaire',
 }
 const supportingDocumentStatusLabels = {
   A_CONTROLER: 'À contrôler',
@@ -193,8 +193,13 @@ function RegularizationPanel({ request, currentUser, onClose, onNavigate, onRequ
     setSignatureAvailable(null)
     setVisaForm({ entryVoucherId: voucher.id, type, password: '' })
     try {
-      await getOwnSignature()
-      setSignatureAvailable(true)
+      const signature = await getOwnSignature()
+      if (signature?.dataUrl) {
+        setSignatureDataUrl(signature.dataUrl)
+        setSignatureAvailable(true)
+      } else {
+        setSignatureAvailable(false)
+      }
     } catch (signatureError) {
       if (signatureError.status === 404) {
         setSignatureAvailable(false)
@@ -204,36 +209,14 @@ function RegularizationPanel({ request, currentUser, onClose, onNavigate, onRequ
     }
   }
 
-  function handleSignatureFile(event) {
-    const file = event.target.files?.[0]
-    if (!file) return
-    if (!file.type.startsWith('image/') || file.size > 2 * 1024 * 1024) {
-      setError('La signature doit être une image de 2 Mo maximum.')
-      event.target.value = ''
-      return
-    }
-    const reader = new FileReader()
-    reader.onload = () => {
-      if (typeof reader.result === 'string') {
-        setSignatureDataUrl(reader.result)
-        setSignatureAvailable(true)
-        setError('')
-      }
-    }
-    reader.onerror = () => setError('Impossible de lire le fichier de signature.')
-    reader.readAsDataURL(file)
-  }
-
   async function handleSignEntryVoucher(event) {
     event.preventDefault()
     setIsSaving(true)
     setError('')
     setSuccess('')
     try {
-      if (signatureDataUrl) {
-        await saveOwnSignature(signatureDataUrl)
-      } else if (!signatureAvailable) {
-        throw new Error('Choisissez votre signature avant de continuer.')
+      if (signatureAvailable !== true || !signatureDataUrl) {
+        throw new Error('Enregistrez votre signature personnelle avant d’apposer un visa.')
       }
       await reauthenticate(visaForm.password)
       await signEntryVoucher(request.id, visaForm.entryVoucherId, visaForm.type)
@@ -280,7 +263,9 @@ function RegularizationPanel({ request, currentUser, onClose, onNavigate, onRequ
           && currentUser.role === 'DIRECTEUR_GENERAL')
       )
     }
-    return !isBeneficiary && isAccountant
+    return !isBeneficiary
+      && isAccountant
+      && visas.some((visa) => visa.type === 'DIRECTION')
   }
 
   if (isLoading) {
@@ -342,7 +327,7 @@ function RegularizationPanel({ request, currentUser, onClose, onNavigate, onRequ
           </div>
           <button
             type="button"
-            onClick={() => onNavigate?.('supporting-documents', { requestId: request.id })}
+            onClick={() => onNavigate?.('justificatifs', { requestId: request.id })}
           >
             Ouvrir les justificatifs de dépenses
           </button>
@@ -522,13 +507,22 @@ function RegularizationPanel({ request, currentUser, onClose, onNavigate, onRequ
                   {visaForm?.entryVoucherId === voucher.id && (
                     <form className="regularization-form regularization-sign-form" onSubmit={handleSignEntryVoucher}>
                       <p>Confirmez votre identité avant d’apposer le visa « {visaLabels[visaForm.type]} ».</p>
-                      {signatureAvailable === false && <p>Chargez votre signature personnelle pour pouvoir viser ce bon.</p>}
-                      {signatureAvailable === true && !signatureDataUrl && <p>Votre signature enregistrée sera copiée sur le bon.</p>}
-                      <label>
-                        Signature personnelle (image, 2 Mo maximum)
-                        <input accept="image/*" type="file" onChange={handleSignatureFile} />
-                      </label>
-                      {signatureDataUrl && <img className="regularization-signature-preview" src={signatureDataUrl} alt="Aperçu de la signature" />}
+                      {signatureAvailable === false && (
+                        <div className="regularization-missing-signature">
+                          <p>Enregistrez d’abord votre signature dans « Ma signature ».</p>
+                          <button type="button" onClick={() => onNavigate?.('signature')}>Créer ma signature</button>
+                        </div>
+                      )}
+                      {signatureAvailable === true && signatureDataUrl && (
+                        <div className="regularization-saved-signature">
+                          <p>Cette signature personnelle sera automatiquement apposée sur le bon d’entrée.</p>
+                          <img
+                            className="regularization-signature-preview"
+                            src={signatureDataUrl}
+                            alt="Votre signature enregistrée"
+                          />
+                        </div>
+                      )}
                       <label>
                         Mot de passe pour confirmer votre identité
                         <input
@@ -540,7 +534,7 @@ function RegularizationPanel({ request, currentUser, onClose, onNavigate, onRequ
                         />
                       </label>
                       <div className="regularization-actions">
-                        <button type="submit" disabled={isSaving || signatureAvailable === null}>
+                        <button type="submit" disabled={isSaving || signatureAvailable !== true}>
                           {isSaving ? 'Visa…' : 'Confirmer le visa'}
                         </button>
                         <button type="button" disabled={isSaving} onClick={() => setVisaForm(null)}>Annuler</button>

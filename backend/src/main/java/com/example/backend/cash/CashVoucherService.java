@@ -159,6 +159,10 @@ public class CashVoucherService {
         if (visas.existsByVoucherIdAndType(voucher.getId(), type)) {
             throw new IllegalArgumentException("Ce visa a déjà été apposé.");
         }
+        if (type == CashVoucherVisaType.CAISSE
+                && !visas.existsByVoucherIdAndType(voucher.getId(), CashVoucherVisaType.DIRECTION)) {
+            throw new IllegalArgumentException("Le visa Caisse nécessite d'abord le visa Direction.");
+        }
         if (type == CashVoucherVisaType.BENEFICIAIRE
                 && (!visas.existsByVoucherIdAndType(voucher.getId(), CashVoucherVisaType.DIRECTION)
                         || !visas.existsByVoucherIdAndType(voucher.getId(), CashVoucherVisaType.CAISSE))) {
@@ -173,6 +177,11 @@ public class CashVoucherService {
         requireRecentReauthentication(reauthenticatedAt, now);
         UserSignature signature = signatures.findById(actor.getId())
                 .orElseThrow(() -> new IllegalArgumentException("Enregistrez votre signature avant de viser le bon."));
+        if (signatures.existsByUserIdNotAndSignaturePng(actor.getId(), signature.getSignaturePng())) {
+            throw new ResponseStatusException(
+                    HttpStatus.FORBIDDEN,
+                    "Cette signature est déjà associée à un autre compte. Enregistrez une signature personnelle.");
+        }
         CashVoucherVisa visa = new CashVoucherVisa(
                 UUID.randomUUID(),
                 voucher,

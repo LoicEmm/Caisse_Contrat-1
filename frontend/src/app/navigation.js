@@ -151,7 +151,7 @@ export const navigationGroups = [
         label: 'Ma signature',
         icon: 'signature',
         eyebrow: 'MON ESPACE',
-        description: 'Chargez la signature utilisée pour vos visas. Vous seul pouvez la voir et l’utiliser.',
+        description: 'Dessinez ou déposez votre signature personnelle ; elle sera utilisée automatiquement pour vos visas.',
         access: 'ALL',
       },
     ],

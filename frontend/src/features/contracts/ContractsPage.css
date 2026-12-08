@@ -463,6 +463,15 @@
   .contract-facts {
     grid-template-columns: 1fr;
   }
+
+  .contract-import-zone {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .contract-import-button {
+    align-self: flex-start;
+  }
 }
 
 /* Comptes sans contrat : présentation proche de la liste de sélection des contrats */
@@ -498,4 +507,320 @@
 .contracts-danger-button:disabled {
   cursor: wait;
   opacity: .6;
+}
+
+.contract-form {
+  border-top: 4px solid #0b5b3d;
+}
+
+.contract-form-section {
+  grid-column: 1 / -1;
+  min-width: 0;
+  margin: 0;
+  padding: 14px;
+  border: 1px solid #d5e5dc;
+  border-radius: 12px;
+}
+
+.contract-form-section legend {
+  padding: 0 7px;
+  color: #0b5b3d;
+  font-size: 12px;
+  font-weight: 750;
+}
+
+.contract-import-zone {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 16px;
+  border: 2px dashed #9bb9a8;
+  border-radius: 12px;
+  background: var(--color-paper);
+  transition: border-color 120ms ease, background 120ms ease;
+}
+
+.contract-import-zone.is-dragging {
+  border-color: #0b5b3d;
+  background: #edf6f0;
+}
+
+.contract-import-zone h2 {
+  margin: 0;
+  color: var(--color-ink);
+  font-size: 14px;
+}
+
+.contract-import-zone p,
+.contract-import-zone small {
+  display: block;
+  margin: 5px 0 0;
+  color: var(--color-muted);
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.contract-import-button {
+  flex: 0 0 auto;
+  padding: 10px 14px;
+  border-radius: 9px;
+  color: #fff;
+  background: #0b5b3d;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.contract-import-button input {
+  display: none;
+}
+
+.contract-template-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.contract-field-wide {
+  grid-column: 1 / -1;
+}
+
+.contract-form-actions {
+  grid-column: 1 / -1;
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+}
+
+.contract-form-actions button,
+.contract-preview-toolbar button {
+  min-height: 38px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 9px;
+  color: #fff;
+  background: var(--color-brand-blue);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.contract-form-actions .contracts-secondary-button,
+.contract-preview-toolbar .contracts-secondary-button {
+  color: var(--color-brand-blue);
+  border: 1px solid var(--color-brand-blue);
+  background: var(--color-surface);
+  box-shadow: none;
+}
+
+.contract-preview-page {
+  display: grid;
+  min-width: 0;
+  gap: 18px;
+}
+
+.contract-preview-toolbar {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  padding: 18px 22px;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-card);
+  background: var(--color-surface);
+  box-shadow: var(--shadow-card);
+}
+
+.contract-preview-toolbar-copy {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+}
+
+.contract-preview-toolbar-copy .eyebrow {
+  margin: 0;
+  color: var(--color-brand-blue);
+}
+
+.contract-preview-toolbar-copy > p:last-child {
+  margin: 0;
+  color: var(--color-muted);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.contract-preview-toolbar > div {
+  display: flex;
+  flex: 0 0 auto;
+  gap: 8px;
+}
+
+.contract-preview-toolbar button {
+  min-height: 42px;
+}
+
+.contract-preview-page-document {
+  display: flex;
+  width: 100%;
+  justify-content: center;
+  padding: 4px 0 24px;
+}
+
+.contract-preview-page-document .contract-template-document {
+  width: min(100%, 1000px);
+  max-width: 1000px;
+  min-height: 0;
+  padding: clamp(24px, 4vw, 48px);
+  font-size: 11pt;
+}
+
+@media (max-width: 640px) {
+  .contract-template-fields {
+    grid-template-columns: 1fr;
+  }
+
+  .contract-form-actions,
+  .contract-preview-toolbar {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .contract-preview-toolbar > div {
+    flex-direction: column;
+  }
+
+  .contract-preview-page-document .contract-template-document {
+    padding: 22px 18px;
+    font-size: 10pt;
+  }
+}
+
+@media print {
+  @page {
+    size: A4;
+    margin: 15mm;
+  }
+
+  body * {
+    visibility: hidden !important;
+  }
+
+  .contract-preview-page,
+  .contract-preview-page * {
+    visibility: visible !important;
+  }
+
+  .contract-preview-page {
+    display: block;
+    padding: 0;
+    background: #fff;
+  }
+
+  .contract-preview-toolbar {
+    display: none !important;
+  }
+
+  .contract-preview-page-document {
+    display: block;
+    padding: 0;
+  }
+
+  .contract-preview-page-document .contract-template-document {
+    width: auto;
+    max-width: none;
+    min-height: auto;
+    margin: 0;
+    padding: 0;
+    box-shadow: none;
+  }
+}
+
+.contract-form {
+  gap: 16px;
+  padding: clamp(16px, 2.5vw, 26px);
+  background: var(--color-surface);
+}
+
+.contract-form-heading {
+  align-items: center;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--color-line);
+}
+
+.contract-form label {
+  gap: 8px;
+  font-size: 12px;
+}
+
+.contract-form input,
+.contract-form select,
+.contract-form textarea,
+.contracts-filters input,
+.contracts-filters select {
+  min-height: 42px;
+  padding: 9px 11px;
+  font-size: 12px;
+}
+
+.contract-form textarea {
+  min-height: 88px;
+}
+
+.contract-form-section {
+  border-color: var(--color-line);
+  background: var(--color-surface);
+}
+
+.contract-form-section legend {
+  color: var(--color-brand-blue);
+}
+
+.contract-form :is(input, select, textarea, button):focus-visible,
+.contracts-filters :is(input, select):focus-visible,
+.contract-document-form :is(input, button):focus-visible,
+.contracts-heading-actions button:focus-visible,
+.contract-detail-actions button:focus-visible {
+  outline: 3px solid var(--color-brand-blue);
+  outline-offset: 2px;
+}
+
+.contracts-warning,
+.contracts-message.is-error,
+.contracts-message.is-success,
+.contract-internal-notes,
+.contract-document-form,
+.contract-document-list li,
+.contract-history-section li,
+.contracts-list button,
+.contracts-missing-list li > div {
+  background: var(--color-surface-soft);
+}
+
+.contracts-warning,
+.contracts-message.is-success {
+  color: var(--color-ink-soft);
+}
+
+.contracts-list button.is-selected,
+.contracts-missing-list li:hover > div {
+  border-color: var(--color-brand-blue);
+  background: var(--color-canvas-deep);
+}
+
+.contracts-missing-panel {
+  background: var(--color-surface);
+}
+
+.contract-import-zone.is-dragging {
+  background: var(--color-surface-soft);
+}
+
+.contract-form-actions .contracts-secondary-button,
+.contract-preview-toolbar .contracts-secondary-button {
+  color: var(--color-brand-blue);
+  border-color: var(--color-brand-blue);
+  background: var(--color-surface);
 }

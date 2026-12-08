@@ -3,6 +3,7 @@ package com.example.backend.contracts;
 import com.example.backend.accounts.AccountRole;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.util.Map;
 import java.util.UUID;
 
 public record ContractResponse(
@@ -27,5 +28,6 @@ public record ContractResponse(
         String internalNotes,
         int documentCount,
         Instant createdAt,
-        Instant updatedAt) {
+        Instant updatedAt,
+        Map<String, String> templateData) {
 }

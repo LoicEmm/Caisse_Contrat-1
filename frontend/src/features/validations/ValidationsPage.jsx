@@ -83,7 +83,14 @@ function ValidationsPage({ currentUser, onNavigate }) {
                     <button
                       type="button"
                       className="text-button"
-                      onClick={() => onNavigate(action === 'Visas et décaissement' || action === 'Contrôle des justificatifs' ? 'bons_caisse' : 'demandes')}
+                      onClick={() => onNavigate(
+                        action === 'Visas et décaissement'
+                          ? 'bons_caisse'
+                          : action === 'Contrôle des justificatifs'
+                            ? 'justificatifs'
+                            : 'demandes',
+                        { requestId: request.id },
+                      )}
                     >
                       Ouvrir <Icon name="arrow" size={15} />
                     </button>

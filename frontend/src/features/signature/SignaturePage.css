@@ -45,6 +45,77 @@
   gap: 20px;
 }
 
+.signature-box h2 {
+  width: 100%;
+  margin: 0;
+  color: #0f172a;
+  font-size: 1.05rem;
+}
+
+.signature-drawing-canvas {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 45 / 14;
+  border: 1.5px dashed #94a3b8;
+  border-radius: 10px;
+  background-color: #fff;
+  cursor: crosshair;
+  touch-action: none;
+}
+
+.signature-editor-actions {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.signature-editor-actions span {
+  color: #64748b;
+  font-size: 0.85rem;
+}
+
+.signature-box button.signature-canvas-clear {
+  width: auto;
+  padding: 8px 12px;
+  border: 1px solid #cbd5e1;
+  color: #334155;
+  background: #f1f5f9;
+  font-size: 0.82rem;
+}
+
+.signature-box button.signature-canvas-clear:hover {
+  background: #e2e8f0;
+}
+
+.signature-box button.signature-canvas-clear:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+.signature-box label.signature-drop-zone {
+  min-height: 100px;
+  flex-direction: column;
+  border: 1.5px dashed #94a3b8;
+  background: #f8fafc;
+  color: #334155;
+  text-align: center;
+}
+
+.signature-box label.signature-drop-zone.is-dragging,
+.signature-box label.signature-drop-zone:hover {
+  border-color: #0284c7;
+  background: #eff6ff;
+}
+
+.signature-drop-zone small {
+  color: #64748b;
+  font-size: 0.78rem;
+  font-weight: 400;
+}
+
 /* Cadre de la signature actuelle */
 .signature-box img[alt="Votre signature enregistrée"] {
   width: 100%;
@@ -178,5 +249,10 @@
   .signature-box {
     padding: 20px;
     max-width: 100%;
+  }
+
+  .signature-editor-actions {
+    align-items: flex-start;
+    flex-direction: column;
   }
 }

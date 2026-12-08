@@ -441,6 +441,27 @@
   background: #fff;
 }
 
+.regularization-saved-signature,
+.regularization-missing-signature {
+  display: grid;
+  justify-items: start;
+  gap: 8px;
+}
+
+.regularization-saved-signature p,
+.regularization-missing-signature p {
+  margin: 0;
+}
+
+.regularization-missing-signature button {
+  padding: 6px 10px;
+  border: 1px solid var(--color-line-strong);
+  border-radius: 8px;
+  color: var(--color-ink);
+  background: var(--color-surface);
+  cursor: pointer;
+}
+
 .regularization-print-button {
   margin-top: 12px;
 }

@@ -61,7 +61,17 @@ public class EmployeePhotoService {
 
     @Transactional
     public void store(UserAccount account, Photo photo) {
-        photos.save(new EmployeePhoto(account, photo.bytes(), photo.contentType(), clock.instant()));
+        EmployeePhoto storedPhoto = photos.findById(account.getId())
+                .map(existing -> {
+                    existing.update(photo.bytes(), photo.contentType(), clock.instant());
+                    return existing;
+                })
+                .orElseGet(() -> new EmployeePhoto(
+                        account,
+                        photo.bytes(),
+                        photo.contentType(),
+                        clock.instant()));
+        photos.save(storedPhoto);
     }
 
     @Transactional(readOnly = true)

@@ -12,14 +12,9 @@ import java.util.HexFormat;
 import java.util.UUID;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.beans.factory.ObjectProvider;
-import org.springframework.http.HttpStatus;
-import org.springframework.mail.SimpleMailMessage;
-import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.web.server.ResponseStatusException;
 
 @Service
 public class AccountActivationService {
@@ -27,17 +22,10 @@ public class AccountActivationService {
     private static final Duration TOKEN_LIFETIME = Duration.ofHours(24);
     private final AccountService accounts;
     private final AccountActivationTokenRepository tokens;
-    private final ObjectProvider<JavaMailSender> mailSenders;
     private final PasswordEncoder passwordEncoder;
     private final EmployeePhotoService photos;
     private final Clock clock;
     private final SecureRandom secureRandom = new SecureRandom();
-
-    @Value("${spring.mail.host:}")
-    private String mailHost;
-
-    @Value("${app.mail.from:}")
-    private String mailFrom;
 
     @Value("${app.frontend-url:http://localhost:5173}")
     private String frontendUrl;
@@ -46,43 +34,56 @@ public class AccountActivationService {
     public AccountActivationService(
             AccountService accounts,
             AccountActivationTokenRepository tokens,
-            ObjectProvider<JavaMailSender> mailSenders,
             PasswordEncoder passwordEncoder,
             EmployeePhotoService photos) {
-        this(accounts, tokens, mailSenders, passwordEncoder, photos, Clock.systemUTC());
+        this(accounts, tokens, passwordEncoder, photos, Clock.systemUTC());
     }
 
     AccountActivationService(
             AccountService accounts,
             AccountActivationTokenRepository tokens,
-            ObjectProvider<JavaMailSender> mailSenders,
             PasswordEncoder passwordEncoder,
             EmployeePhotoService photos,
             Clock clock) {
         this.accounts = accounts;
         this.tokens = tokens;
-        this.mailSenders = mailSenders;
         this.passwordEncoder = passwordEncoder;
         this.photos = photos;
         this.clock = clock;
     }
 
     @Transactional
-    public UserAccount createAndSendActivation(
+    public ProvisionedAccount createPendingAccount(
             AccountRequest request,
             EmployeePhotoService.Photo photo) {
         UserAccount account = accounts.createPendingAccount(request);
-        photos.store(account, photo);
-        sendActivation(account);
-        return account;
+        if (photo != null) {
+            photos.store(account, photo);
+        }
+        return new ProvisionedAccount(account, issueActivationLink(account));
     }
 
     @Transactional
-    public void resendActivation(UserAccount account) {
+    public String issueActivationLink(UserAccount account) {
         if (account.getStatus() != AccountStatus.PENDING) {
             throw new IllegalArgumentException("Seuls les comptes en attente d’activation peuvent recevoir une nouvelle invitation.");
         }
-        sendActivation(account);
+        byte[] tokenBytes = new byte[32];
+        secureRandom.nextBytes(tokenBytes);
+        String rawToken = Base64.getUrlEncoder().withoutPadding().encodeToString(tokenBytes);
+        Instant now = clock.instant();
+        tokens.deleteByAccount_Id(account.getId());
+        tokens.flush();
+        tokens.save(new AccountActivationToken(
+                sha256(rawToken),
+                account,
+                now.plus(TOKEN_LIFETIME),
+                now));
+
+        String activationUrl = frontendUrl.replaceAll("/+$", "")
+                + "/activation?token="
+                + java.net.URLEncoder.encode(rawToken, StandardCharsets.UTF_8);
+        return activationUrl;
     }
 
     @Transactional
@@ -107,59 +108,6 @@ public class AccountActivationService {
         tokens.delete(token);
     }
 
-    private void sendActivation(UserAccount account) {
-        if (mailHost == null || mailHost.isBlank() || mailFrom == null || mailFrom.isBlank()) {
-            throw new ResponseStatusException(
-                    HttpStatus.SERVICE_UNAVAILABLE,
-                    "La création de compte est indisponible : configurez MAIL_HOST et MAIL_FROM pour envoyer l’invitation.");
-        }
-
-        byte[] tokenBytes = new byte[32];
-        secureRandom.nextBytes(tokenBytes);
-        String rawToken = Base64.getUrlEncoder().withoutPadding().encodeToString(tokenBytes);
-        Instant now = clock.instant();
-        tokens.deleteByAccount_Id(account.getId());
-        tokens.save(new AccountActivationToken(
-                sha256(rawToken),
-                account,
-                now.plus(TOKEN_LIFETIME),
-                now));
-
-        String activationUrl = frontendUrl.replaceAll("/+$", "")
-                + "/activation?token="
-                + java.net.URLEncoder.encode(rawToken, StandardCharsets.UTF_8);
-        SimpleMailMessage message = new SimpleMailMessage();
-        message.setFrom(mailFrom);
-        message.setTo(account.getEmail());
-        message.setSubject("Activez votre compte Digin Factory");
-        message.setText("""
-                Bonjour %s,
-
-                Votre compte Digin Factory a été créé.
-                Identifiant de connexion : %s
-                Matricule : %s
-
-                Choisissez votre mot de passe à l’aide de ce lien à usage unique, valable 24 heures :
-                %s
-
-                Aucun mot de passe n’est envoyé par e-mail.
-                """.formatted(account.getFirstName(), account.getEmail(), account.getEmployeeId(), activationUrl));
-        try {
-            JavaMailSender mailSender = mailSenders.getIfAvailable();
-            if (mailSender == null) {
-                throw new ResponseStatusException(
-                        HttpStatus.SERVICE_UNAVAILABLE,
-                        "Aucun service d’envoi d’e-mail n’est configuré.");
-            }
-            mailSender.send(message);
-        } catch (RuntimeException exception) {
-            throw new ResponseStatusException(
-                    HttpStatus.SERVICE_UNAVAILABLE,
-                    "Le compte n’a pas été créé car l’invitation n’a pas pu être envoyée. Vérifiez la configuration SMTP.",
-                    exception);
-        }
-    }
-
     private String sha256(String value) {
         try {
             byte[] digest = MessageDigest.getInstance("SHA-256")
@@ -168,5 +116,8 @@ public class AccountActivationService {
         } catch (NoSuchAlgorithmException exception) {
             throw new IllegalStateException("SHA-256 n’est pas disponible.", exception);
         }
+    }
+
+    public record ProvisionedAccount(UserAccount account, String activationUrl) {
     }
 }

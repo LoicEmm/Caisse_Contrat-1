@@ -28,7 +28,7 @@ function QuickAccessPanel({ onNavigate }) {
           </span>
           <Icon name="arrow" size={17} />
         </button>
-        <button className="shortcut-item" type="button" onClick={() => onNavigate('documents')}>
+        <button className="shortcut-item" type="button" onClick={() => onNavigate('justificatifs')}>
           <span className="shortcut-icon blue"><Icon name="document" size={18} /></span>
           <span className="shortcut-copy">
             <strong>Justificatifs de dépenses</strong>

@@ -40,6 +40,10 @@ public class AccountActivationToken {
         return account;
     }
 
+    String getTokenHash() {
+        return tokenHash;
+    }
+
     public Instant getExpiresAt() {
         return expiresAt;
     }

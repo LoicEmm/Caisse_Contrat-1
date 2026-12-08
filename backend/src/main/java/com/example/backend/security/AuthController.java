@@ -31,6 +31,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.transaction.annotation.Transactional;
 import jakarta.validation.Valid;
 import com.example.backend.accounts.AccountRole;
 import org.springframework.web.server.ResponseStatusException;
@@ -40,7 +41,7 @@ import org.springframework.web.server.ResponseStatusException;
 public class AuthController {
 
     private static final String PNG_PREFIX = "data:image/png;base64,";
-    private static final int MAX_SIGNATURE_BYTES = 150 * 1024;
+    private static final int MAX_SIGNATURE_BYTES = 2 * 1024 * 1024;
 
     private final AuthenticationManager authenticationManager;
     private final SecurityContextRepository securityContextRepository;
@@ -211,76 +212,60 @@ public class AuthController {
     }
 
     @PutMapping("/signature")
-public Map<String, Object> saveSignature(
-        @RequestBody SignatureRequest request,
-        Authentication authentication) {
-
-    if (authentication == null || !authentication.isAuthenticated()) {
-        throw new BadCredentialsException("Connectez-vous pour continuer.");
-    }
-
-    UserAccount account = accounts.findByEmailIgnoreCase(authentication.getName())
-            .orElseThrow(() -> new BadCredentialsException("Compte introuvable."));
-
-    // Les administrateurs ne peuvent pas enregistrer de signature
-    if (account.getRole() == AccountRole.ADMINISTRATEUR) {
-        throw new ResponseStatusException(
-                HttpStatus.FORBIDDEN,
-                "Les administrateurs ne peuvent pas enregistrer de signature.");
-    }
-
-    if (request == null
-            || request.dataUrl() == null
-            || !request.dataUrl().startsWith(PNG_PREFIX)) {
-        throw new IllegalArgumentException(
-                "La signature doit être une image PNG valide.");
-    }
-
-    byte[] decoded;
-
-    try {
-        decoded = Base64.getDecoder()
-                .decode(request.dataUrl().substring(PNG_PREFIX.length()));
-    } catch (IllegalArgumentException exception) {
-        throw new IllegalArgumentException(
-                "Le format de la signature est invalide.");
-    }
-
-    // Vérifie qu'il s'agit réellement d'une image PNG lisible
-    try {
-        java.awt.image.BufferedImage image =
-                javax.imageio.ImageIO.read(
-                        new java.io.ByteArrayInputStream(decoded));
-
-        if (image == null) {
-            throw new IllegalArgumentException(
-                    "La signature doit être une image PNG valide.");
+    @Transactional
+    public Map<String, Object> saveSignature(
+            @RequestBody SignatureRequest request,
+            Authentication authentication) {
+        if (authentication == null || !authentication.isAuthenticated()) {
+            throw new BadCredentialsException("Connectez-vous pour continuer.");
         }
-    } catch (java.io.IOException exception) {
-        throw new IllegalArgumentException(
-                "La signature doit être une image PNG valide.");
+
+        UserAccount account = accounts.findByEmailIgnoreCase(authentication.getName())
+                .orElseThrow(() -> new BadCredentialsException("Compte introuvable."));
+        if (account.getRole() == AccountRole.ADMINISTRATEUR) {
+            throw new ResponseStatusException(
+                    HttpStatus.FORBIDDEN,
+                    "Les administrateurs ne peuvent pas enregistrer de signature.");
+        }
+        if (request == null || request.dataUrl() == null || !request.dataUrl().startsWith(PNG_PREFIX)) {
+            throw new IllegalArgumentException("La signature doit être une image PNG valide.");
+        }
+
+        byte[] decoded;
+        try {
+            decoded = Base64.getDecoder().decode(request.dataUrl().substring(PNG_PREFIX.length()));
+        } catch (IllegalArgumentException exception) {
+            throw new IllegalArgumentException("Le format de la signature est invalide.");
+        }
+
+        try {
+            java.awt.image.BufferedImage image = javax.imageio.ImageIO.read(
+                    new java.io.ByteArrayInputStream(decoded));
+            if (image == null) {
+                throw new IllegalArgumentException("La signature doit être une image PNG valide.");
+            }
+        } catch (java.io.IOException exception) {
+            throw new IllegalArgumentException("La signature doit être une image PNG valide.");
+        }
+
+        if (decoded.length == 0 || decoded.length > MAX_SIGNATURE_BYTES) {
+            throw new IllegalArgumentException("La taille de la signature est invalide.");
+        }
+        if (signatures != null && signatures.existsByUserIdNotAndSignaturePng(account.getId(), decoded)) {
+            throw new IllegalArgumentException(
+                    "Cette image de signature est déjà associée à un autre compte. Choisissez ou dessinez votre propre signature.");
+        }
+
+        Instant now = Instant.now();
+        if (signatures != null) {
+            UserSignature entity = signatures.findById(account.getId())
+                    .orElseGet(() -> new UserSignature(account.getId(), decoded, now));
+            entity.update(decoded, now);
+            signatures.save(entity);
+        }
+
+        return Map.of("dataUrl", request.dataUrl(), "updatedAt", now.toString());
     }
-
-    if (decoded.length == 0 || decoded.length > MAX_SIGNATURE_BYTES) {
-        throw new IllegalArgumentException(
-                "La taille de la signature est invalide.");
-    }
-
-    Instant now = Instant.now();
-
-    if (signatures != null) {
-        UserSignature entity = signatures.findById(account.getId())
-                .orElseGet(() ->
-                        new UserSignature(account.getId(), decoded, now));
-
-        entity.update(decoded, now);
-        signatures.save(entity);
-    }
-
-    return Map.of(
-            "dataUrl", request.dataUrl(),
-            "updatedAt", now.toString());
-}
 
     public record LoginRequest(String email, String password) {
     }

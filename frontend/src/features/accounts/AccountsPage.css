@@ -61,6 +61,38 @@
   background: #eff9f0;
 }
 
+.activation-link-panel {
+  display: grid;
+  gap: 8px;
+  overflow-wrap: anywhere;
+}
+
+.activation-link-panel p,
+.activation-link-panel small {
+  margin: 0;
+}
+
+.activation-link-controls {
+  display: flex;
+  align-items: stretch;
+  gap: 10px;
+}
+
+.activation-link-controls input {
+  min-width: 0;
+  flex: 1;
+  padding: 9px 10px;
+  border: 1px solid var(--color-line-strong);
+  border-radius: 9px;
+  color: var(--color-ink);
+  background: var(--color-surface);
+  font: 12px/1.4 ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+
+.activation-link-panel small {
+  color: var(--color-muted);
+}
+
 .accounts-panel {
   margin-top: 18px;
   padding: 20px;
@@ -1761,5 +1793,87 @@
   .employee-directory-page * {
     animation-duration: .01ms !important;
     transition-duration: .01ms !important;
+  }
+}
+
+.employee-contract-form {
+  gap: 16px;
+}
+
+.employee-contract-form .employee-back-button {
+  align-self: flex-start;
+}
+
+.employee-contract-core-section {
+  border-color: var(--color-line);
+  background: var(--color-surface-soft);
+}
+
+.employee-contract-core-section .employee-form-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.employee-contract-form .employee-contract-form-section {
+  padding: 18px;
+  border-color: var(--color-line);
+  background: var(--color-surface);
+}
+
+.employee-contract-form .employee-contract-form-section legend {
+  padding: 0 7px;
+  color: var(--color-brand-blue);
+  font-size: 12px;
+  font-weight: 750;
+}
+
+.employee-contract-form .contract-template-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 15px;
+}
+
+.employee-contract-form .contract-template-fields label {
+  display: grid;
+  align-content: start;
+  gap: 7px;
+  min-width: 0;
+  color: var(--color-ink);
+  font-size: 11px;
+  font-weight: 650;
+}
+
+.employee-contract-form .contract-template-fields label b {
+  color: #bb3d46;
+}
+
+.employee-contract-form .contract-template-fields input,
+.employee-contract-form .contract-template-fields select,
+.employee-contract-form .contract-template-fields textarea {
+  width: 100%;
+  min-width: 0;
+  min-height: 39px;
+  padding: 9px 11px;
+  border: 1px solid var(--color-line-strong);
+  border-radius: 9px;
+  color: var(--color-ink);
+  background: var(--color-surface);
+  font: inherit;
+  font-size: 11px;
+  font-weight: 400;
+}
+
+.employee-contract-form .contract-template-fields textarea {
+  resize: vertical;
+}
+
+.employee-contract-form :is(input, select, textarea, button):focus-visible {
+  outline: 3px solid var(--color-brand-blue);
+  outline-offset: 2px;
+}
+
+@media (max-width: 700px) {
+  .employee-contract-core-section .employee-form-grid,
+  .employee-contract-form .contract-template-fields {
+    grid-template-columns: minmax(0, 1fr);
   }
 }

@@ -4,7 +4,7 @@ import logoDiginFactory from '../../assets/logo_diginfactory.png'
 import { activateAccount } from './authApi'
 import './LoginPage.css'
 
-export default function AccountActivationPage() {
+export default function AccountActivationPage({ currentUser }) {
   const [searchParams] = useSearchParams()
   const token = searchParams.get('token') || ''
   const [password, setPassword] = useState('')
@@ -29,7 +29,9 @@ export default function AccountActivationPage() {
     setIsSubmitting(true)
     try {
       await activateAccount(token, password)
-      setSuccess('Votre compte est activé. Vous pouvez maintenant vous connecter.')
+      setSuccess(currentUser
+        ? 'Compte activé. Déconnectez-vous de la session administrative avant de vous connecter avec ce compte.'
+        : 'Votre compte est activé. Vous pouvez maintenant vous connecter.')
       setPassword('')
       setConfirmation('')
     } catch (activationError) {
@@ -88,7 +90,7 @@ export default function AccountActivationPage() {
           <button className="login-submit" type="submit" disabled={isSubmitting || Boolean(success)}>
             {isSubmitting ? 'Activation…' : 'Activer mon compte'}
           </button>
-          {success && <Link className="login-bold-link" to="/connexion">Aller à la connexion</Link>}
+          {success && !currentUser && <Link className="login-bold-link" to="/connexion">Aller à la connexion</Link>}
         </form>
       </section>
     </main>

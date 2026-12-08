@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { PlusOutlined, WalletOutlined } from '@ant-design/icons'
 import {
   approveCashRequest,
@@ -12,7 +12,7 @@ import {
   signCashVoucher,
   disburseCashVoucher,
 } from '../api/cashRequestsApi'
-import { getOwnSignature, reauthenticate, saveOwnSignature } from '../../auth/authApi'
+import { getOwnSignature, reauthenticate } from '../../auth/authApi'
 import PageBackButton from '../../../components/layout/PageBackButton'
 import RequestForm from '../components/RequestForm'
 import RegularizationPanel from './RegularizationPanel'
@@ -66,7 +66,7 @@ const cashProgressByStatus = {
   REGULARISEE: 6,
   ANNULEE: 0,
 }
-const visaOrder = ['BENEFICIAIRE', 'CAISSE', 'DIRECTION']
+const visaOrder = ['DIRECTION', 'CAISSE', 'BENEFICIAIRE']
 
 // Onglets de classement : un onglet regroupe un ou plusieurs statuts (statuses = null : tout afficher).
 const requestTabs = [
@@ -116,6 +116,7 @@ function CashRequestStepper({ request }) {
 
 function CashRequestsPage({
   currentUser,
+  focusRequestId = '',
   initialRegularizationRequestId = '',
   onNavigate,
   onRegularizationOpened,
@@ -142,6 +143,18 @@ function CashRequestsPage({
   const [signatureDataUrl, setSignatureDataUrl] = useState('')
   const [regularizationRequest, setRegularizationRequest] = useState(null)
   const [tabByView, setTabByView] = useState({})
+  const autoOpenedVoucherRequestId = useRef('')
+
+  const handleViewVoucher = useCallback(async (request) => {
+    setVoucherError('')
+    setSelectedVoucher(null)
+    setActionForm(null)
+    try {
+      setSelectedVoucher(await getCashVoucher(request.id))
+    } catch (error) {
+      setVoucherError(error.message)
+    }
+  }, [])
 
   useEffect(() => {
     if (!isVoucherView || !selectedVoucher) return undefined
@@ -195,6 +208,39 @@ function CashRequestsPage({
       onRegularizationOpened?.()
     }
   }, [initialRegularizationRequestId, isLoading, requests, loadError, onRegularizationOpened])
+
+  useEffect(() => {
+    if (!focusRequestId) {
+      autoOpenedVoucherRequestId.current = ''
+      return undefined
+    }
+    if (isLoading || loadError) return undefined
+
+    const targetRequest = requests.find((request) => request.id === focusRequestId)
+    if (!targetRequest) return undefined
+
+    if (isVoucherView && voucherStatuses.has(targetRequest.status)) {
+      if (autoOpenedVoucherRequestId.current !== focusRequestId) {
+        autoOpenedVoucherRequestId.current = focusRequestId
+        handleViewVoucher(targetRequest)
+      }
+      return undefined
+    }
+
+    const frame = window.requestAnimationFrame(() => {
+      document.getElementById(`cash-request-${focusRequestId}`)
+        ?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+    })
+    return () => window.cancelAnimationFrame(frame)
+  }, [
+    focusRequestId,
+    handleViewVoucher,
+    isLoading,
+    isVoucherView,
+    loadError,
+    requests,
+    view,
+  ])
 
   function handleCreated(request) {
     setRequests((currentRequests) => currentRequests.some((item) => item.id === request.id)
@@ -252,13 +298,11 @@ function CashRequestsPage({
         setSelectedVoucher(voucher)
         setActionForm(null)
         setSuccessMessage(`Le bon n° ${voucher.voucherNumber} a été émis. Les visas restent à apposer.`)
-        onNavigate?.('receipts')
+        onNavigate?.('bons_caisse', { requestId: request.id })
         return
       } else if (actionForm.action === 'sign-voucher') {
-        if (signatureDataUrl) {
-          await saveOwnSignature(signatureDataUrl)
-        } else if (!signatureAvailable) {
-          throw new Error('Choisissez votre signature avant de continuer.')
+        if (signatureAvailable !== true || !signatureDataUrl) {
+          throw new Error('Enregistrez votre signature personnelle avant d’apposer un visa.')
         }
         await reauthenticate(actionForm.password)
         const voucher = await signCashVoucher(request.id, actionForm.visaType)
@@ -298,26 +342,25 @@ function CashRequestsPage({
     }
   }
 
-  async function handleViewVoucher(request) {
-    setVoucherError('')
-    setSelectedVoucher(null)
-    setActionForm(null)
-    try {
-      setSelectedVoucher(await getCashVoucher(request.id))
-    } catch (error) {
-      setVoucherError(error.message)
-    }
-  }
-
   const selectedRequest = requests.find((request) => request.id === selectedVoucher?.requestId)
 
   const roleFilteredRequests = isEmployeeMode
     ? requests.filter((request) => request.requesterId === currentUser.id)
     : requests
 
-  const visibleRequests = roleFilteredRequests.filter((request) => voucherStatuses.has(request.status) === isVoucherView)
+  const visibleRequests = roleFilteredRequests.filter((request) => (
+    voucherStatuses.has(request.status) === isVoucherView || request.id === focusRequestId
+  ))
+  const focusRequestMissing = Boolean(
+    focusRequestId
+    && !isLoading
+    && !loadError
+    && !visibleRequests.some((request) => request.id === focusRequestId),
+  )
   const tabs = isVoucherView ? voucherTabs : requestTabs
-  const activeTab = tabs.find((tab) => tab.id === tabByView[view]) ?? tabs[0]
+  const activeTab = focusRequestId
+    ? tabs[0]
+    : tabs.find((tab) => tab.id === tabByView[view]) ?? tabs[0]
   const tabCounts = Object.fromEntries(tabs.map((tab) => [
     tab.id,
     tab.statuses
@@ -350,8 +393,13 @@ function CashRequestsPage({
       password: '',
     })
     try {
-      await getOwnSignature()
-      setSignatureAvailable(true)
+      const signature = await getOwnSignature()
+      if (signature?.dataUrl) {
+        setSignatureDataUrl(signature.dataUrl)
+        setSignatureAvailable(true)
+      } else {
+        setSignatureAvailable(false)
+      }
     } catch (error) {
       if (error.status === 404) {
         setSignatureAvailable(false)
@@ -359,26 +407,6 @@ function CashRequestsPage({
         setActionError(error.message)
       }
     }
-  }
-
-  function handleSignatureFile(event) {
-    const file = event.target.files?.[0]
-    if (!file) return
-    if (!file.type.startsWith('image/') || file.size > 2 * 1024 * 1024) {
-      setActionError('La signature doit être une image de 2 Mo maximum.')
-      event.target.value = ''
-      return
-    }
-    const reader = new FileReader()
-    reader.onload = () => {
-      if (typeof reader.result === 'string') {
-        setSignatureDataUrl(reader.result)
-        setSignatureAvailable(true)
-        setActionError('')
-      }
-    }
-    reader.onerror = () => setActionError('Impossible de lire le fichier de signature.')
-    reader.readAsDataURL(file)
   }
 
   if (isCreatingRequest) {
@@ -443,6 +471,11 @@ function CashRequestsPage({
       </div>
 
       {successMessage && <div className="requests-success-notice" role="status">{successMessage}</div>}
+      {focusRequestMissing && (
+        <div className="requests-feedback requests-error" role="alert">
+          Cette demande est introuvable ou inaccessible depuis votre compte.
+        </div>
+      )}
 
       {!isVoucherView && (
         <div className="requests-prototype-notice" role="status">
@@ -561,9 +594,6 @@ function CashRequestsPage({
           </div>
           {selectedVoucher.status === 'EMIS' && selectedRequest && (
             <div className="cash-voucher-actions">
-              {selectedRequest.requesterId === currentUser.id
-                && !selectedVoucher.visas.some((visa) => visa.type === 'BENEFICIAIRE')
-                && <button type="button" onClick={() => openVisaForm(selectedRequest, 'BENEFICIAIRE')}>Apposer mon visa bénéficiaire</button>}
               {isValidatorMode
                 && ((selectedRequest.validatorN2Id === currentUser.id)
                   || (selectedRequest.validatorN2Id == null
@@ -574,8 +604,14 @@ function CashRequestsPage({
               {(currentUser.role === 'COMPTABLE'
                 || (currentUser.role === 'ADJOINT_COMPTABLE' && selectedRequest.requesterRole === 'COMPTABLE'))
                 && selectedRequest.requesterId !== currentUser.id
+                && selectedVoucher.visas.some((visa) => visa.type === 'DIRECTION')
                 && !selectedVoucher.visas.some((visa) => visa.type === 'CAISSE')
                 && <button type="button" onClick={() => openVisaForm(selectedRequest, 'CAISSE')}>Apposer mon visa Caisse</button>}
+              {selectedRequest.requesterId === currentUser.id
+                && selectedVoucher.visas.some((visa) => visa.type === 'DIRECTION')
+                && selectedVoucher.visas.some((visa) => visa.type === 'CAISSE')
+                && !selectedVoucher.visas.some((visa) => visa.type === 'BENEFICIAIRE')
+                && <button type="button" onClick={() => openVisaForm(selectedRequest, 'BENEFICIAIRE')}>Apposer mon visa bénéficiaire</button>}
               {selectedVoucher.visas.length === 3
                 && (currentUser.role === 'COMPTABLE'
                   || (currentUser.role === 'ADJOINT_COMPTABLE' && selectedRequest.requesterRole === 'COMPTABLE'))
@@ -695,6 +731,7 @@ function CashRequestsPage({
             return (
               <article
                 className={`cash-request-card ${isVoucherView ? 'cash-voucher-card' : ''} ${isVoucherActionTarget ? 'cash-voucher-action-target' : ''}`}
+                id={`cash-request-${request.id}`}
                 key={request.id}
               >
                 <div className="cash-request-card-heading">
@@ -763,8 +800,13 @@ function CashRequestsPage({
                       Émettre le bon
                     </button>
                   )}
-                  {isVoucherView && voucherStatuses.has(request.status) && (
-                    <button type="button" onClick={() => handleViewVoucher(request)}>
+                  {voucherStatuses.has(request.status) && (
+                    <button
+                      type="button"
+                      onClick={() => isVoucherView
+                        ? handleViewVoucher(request)
+                        : onNavigate?.('bons_caisse', { requestId: request.id })}
+                    >
                       {request.status === 'DECAISSEE'
                         ? 'Consulter le bon décaissé'
                         : request.status === 'REGULARISEE'
@@ -827,13 +869,20 @@ function CashRequestsPage({
                           « {visaLabels[actionForm.visaType]} ». Cette confirmation ne permet pas
                           de signer pour une autre personne.
                         </p>
-                        {signatureAvailable === false && <p>Enregistrez une signature pour pouvoir signer.</p>}
-                        {signatureAvailable === true && !signatureDataUrl && <p>Votre signature enregistrée sera copiée sur ce bon.</p>}
-                        <label>
-                          Signature personnelle (image, 2 Mo maximum)
-                          <input accept="image/*" type="file" onChange={handleSignatureFile} />
-                        </label>
-                        {signatureDataUrl && <img className="cash-signature-preview" alt="Aperçu de votre signature" src={signatureDataUrl} />}
+                        {signatureAvailable === false && (
+                          <div className="cash-missing-signature">
+                            <p>
+                              Enregistrez d’abord votre signature dans « Ma signature ».
+                            </p>
+                            <button type="button" onClick={() => onNavigate?.('signature')}>Créer ma signature</button>
+                          </div>
+                        )}
+                        {signatureAvailable === true && signatureDataUrl && (
+                          <div className="cash-saved-signature">
+                            <p>Cette signature personnelle sera automatiquement apposée sur le bon.</p>
+                            <img className="cash-signature-preview" alt="Votre signature enregistrée" src={signatureDataUrl} />
+                          </div>
+                        )}
                         <label>
                           Mot de passe pour confirmer votre identité
                           <input
@@ -888,7 +937,10 @@ function CashRequestsPage({
                     )}
                     {actionError && <p className="requests-action-error" role="alert">{actionError}</p>}
                     <div className="cash-request-form-actions">
-                      <button disabled={isSavingAction} type="submit">
+                      <button
+                        disabled={isSavingAction || (actionForm.action === 'sign-voucher' && signatureAvailable !== true)}
+                        type="submit"
+                      >
                         {isSavingAction ? 'Enregistrement…' : 'Confirmer'}
                       </button>
                       <button disabled={isSavingAction} type="button" onClick={() => setActionForm(null)}>

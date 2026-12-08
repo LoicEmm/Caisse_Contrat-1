@@ -360,7 +360,7 @@ function SupportingDocumentsPage({
         </div>
 
         <div className="supporting-documents-heading-actions">
-          <PageBackButton onClick={() => onNavigate?.('receipts')}>
+          <PageBackButton onClick={() => onNavigate?.('bons_caisse')}>
             Retour aux bons
           </PageBackButton>
 

@@ -3,6 +3,7 @@ package com.example.backend.security;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.example.backend.accounts.AccountRequest;
 import com.example.backend.accounts.AccountRole;
@@ -84,6 +85,23 @@ class AuthControllerTests {
                 authController.saveSignature(
                         new AuthController.SignatureRequest(dataUrl),
                         adminAuthentication));
+    }
+
+    @Test
+    void preventsTwoUsersFromRegisteringTheSameSignatureImage() throws Exception {
+        UserAccount firstSigner = createDirector("SIGNER-101", "signer101");
+        UserAccount secondSigner = createDirector("SIGNER-102", "signer102");
+        Authentication firstAuthentication = authenticationManager.authenticate(
+                UsernamePasswordAuthenticationToken.unauthenticated(firstSigner.getEmail(), PASSWORD));
+        Authentication secondAuthentication = authenticationManager.authenticate(
+                UsernamePasswordAuthenticationToken.unauthenticated(secondSigner.getEmail(), PASSWORD));
+        String dataUrl = "data:image/png;base64," + Base64.getEncoder().encodeToString(createPng());
+
+        authController.saveSignature(new AuthController.SignatureRequest(dataUrl), firstAuthentication);
+
+        assertThrows(IllegalArgumentException.class, () ->
+                authController.saveSignature(new AuthController.SignatureRequest(dataUrl), secondAuthentication));
+        assertTrue(signatures.findById(secondSigner.getId()).isEmpty());
     }
 
     private UserAccount createDirector(String employeeId, String emailPrefix) {

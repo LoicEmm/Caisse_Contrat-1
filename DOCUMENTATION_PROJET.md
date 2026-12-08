@@ -60,7 +60,7 @@ Gère la création, la modification, l'activation/désactivation et la hiérarch
 | Fichier | Rôle | Spécialité |
 |---|---|---|
 | `AccountRole.java` | Énumération des rôles | `COMPTABLE`, `ADJOINT_COMPTABLE`, `DIRECTEUR_GENERAL`, `ADMINISTRATEUR`. Un compte sans rôle est traité comme utilisateur standard. |
-| `AccountStatus.java` | Énumération des statuts | `ACTIVE`, `DISABLED`, `ARCHIVED`, `PENDING` et `REJECTED`. Les comptes nouvellement créés attendent l'activation par invitation ; l'archivage est réversible. |
+| `AccountStatus.java` | Énumération des statuts | `ACTIVE`, `DISABLED`, `ARCHIVED`, `PENDING` et `REJECTED`. Les comptes nouvellement créés attendent une activation par lien ; l'archivage est réversible. |
 | `UserAccount.java` | Entité JPA d'un compte | Contient identité, e-mail, service, poste, rôle, mot de passe haché, supérieur N+1/N+2, statut, dates, version. Valide les champs obligatoires et gère activation/désactivation. |
 | `UserAccountRepository.java` | Accès base pour les comptes | Requêtes Spring Data : existence par identifiant/e-mail/rôle, recherche par e-mail/identifiant et séquence globale des matricules. |
 | `EmployeeIdentifierGenerator.java` | Génération des matricules | Réserve un numéro global et construit `DIGIN` + 3 chiffres + code département. |
@@ -69,24 +69,25 @@ Gère la création, la modification, l'activation/désactivation et la hiérarch
 | `AccountRequest.java` | Objet de transfert pour créer/modifier un compte | Record simple contenant tous les champs d'un compte. |
 | `AccountPayload.java` | Corps JSON reçu par l'API | Valide notamment le domaine `@diginfactory.com`, l'identité, le service et la taille de la photo. |
 | `AccountResponse.java` | Réponse JSON d'un compte | Masque le mot de passe ; inclut les noms des supérieurs. |
+| `AccountMutationResponse.java` | Réponse des opérations de compte | Retourne les informations du compte et, lors d'une création ou réémission, le lien d'activation visible uniquement par l'administrateur. |
 | `EmployeeDirectoryEntry.java` | Ligne de l'annuaire | Retourne les informations employé, date de création, présence de photo et type de contrat le plus récent, sans révéler les clauses du contrat. |
 | `AccountNotFoundException.java` | Exception « compte introuvable » | Transformée en HTTP 404 par le gestionnaire d'erreurs. |
 | `AccountService.java` | Logique métier des comptes | Création en attente d'activation, modification, suspension, archivage réversible et réactivation. Vérifie les doublons et la cohérence de la hiérarchie (N+2 doit être le N+1 du N+1 ; DG n'a pas de supérieur). |
-| `AccountController.java` | Endpoints REST `/api/accounts` | Annuaire pour l'administration et la comptabilité ; création, modification et archivage réservés à l'administrateur. Une modification d'e-mail sur un compte en attente renvoie une nouvelle invitation. |
+| `AccountController.java` | Endpoints REST `/api/accounts` | Annuaire pour l'administration et la comptabilité ; création, modification et archivage réservés à l'administrateur. La création et la génération d'un lien renvoient le lien d'activation uniquement à l'administrateur. |
 
 ### 3.3 Sécurité (`security/`)
 
 | Fichier | Rôle | Spécialité |
 |---|---|---|
 | `SecurityConfig.java` | Configuration Spring Security | BCrypt pour les mots de passe, session HTTP, CSRF par cookie, règles d'accès par rôle, réponses 401/403 en JSON, déconnexion. |
-| `AccountActivationController.java` | Activation publique | Accepte un jeton d'invitation et le mot de passe choisi ; les autres opérations de compte restent authentifiées et autorisées par rôle. |
+| `AccountActivationController.java` | Activation publique | Accepte le jeton du lien remis par l'administrateur et le mot de passe choisi ; les autres opérations de compte restent authentifiées et autorisées par rôle. |
 | `AccountUserDetailsService.java` | Chargement de l'utilisateur pour l'authentification | Recherche par e-mail ; désactive le compte si inactif ou sans mot de passe. |
 | `AuthController.java` | Endpoints d'authentification | Connexion, utilisateur courant, déconnexion, réauthentification (pour visas), gestion de la signature PNG. La création de comptes n'est pas publique. |
 | `InitialAdministratorBootstrap.java` | Crée ou restaure l'administrateur initial | Utilise `APP_BOOTSTRAP_ADMIN_EMAIL` et `APP_BOOTSTRAP_ADMIN_PASSWORD` depuis l'environnement ; aucun mot de passe par défaut n'est embarqué. |
 | `DemoAccountBootstrap.java` | Gère les comptes de démonstration | Désactivés par défaut ; à réserver à un environnement de test configuré. |
 | `DemoAccountsController.java` | Liste les comptes de démonstration | Disponible uniquement si les comptes de démonstration sont activés. |
-| `UserSignature.java` | Entité de la signature PNG d'un utilisateur | Stocke les octets PNG et la date de mise à jour. |
-| `UserSignatureRepository.java` | Accès base pour les signatures | CRUD simple par identifiant utilisateur. |
+| `UserSignature.java` | Entité de la signature PNG d'un utilisateur | Stocke les octets PNG et la date de mise à jour ; une même image ne peut pas être affectée à plusieurs comptes. |
+| `UserSignatureRepository.java` | Accès base pour les signatures | Recherche par identifiant utilisateur et vérification qu'une image n'est pas déjà affectée à une autre personne. |
 
 Le journal d'activité (`journal/`) rassemble les événements métier et les visites de pages ; sa consultation est limitée au rôle administrateur, côté interface comme côté API.
 
@@ -171,16 +172,16 @@ Cœur métier : demandes, bons, visas, décaissement, justificatifs, régularisa
 |---|---|---|
 | `ContractStatus.java` | Statut d'un contrat | `BROUILLON`, `ACTIF`. |
 | `ContractType.java` | Type de contrat | `STAGE`, `CDD`, `CDI`. |
-| `EmploymentContract.java` | Entité contrat | Employé, type, dates, poste, service, responsable, statut, version et date d'archivage non destructif. |
+| `EmploymentContract.java` | Entité contrat | Employé, type, dates, poste, service, responsable, statut, champs du modèle en JSONB, version et date d'archivage non destructif. |
 | `ContractDocument.java` | Document PDF signé | Version, contenu chiffré AES-GCM, métadonnées, dates. |
 | `ContractDocumentCrypto.java` | Chiffrement des PDF de contrat | Utilise `APP_CONTRACTS_ENCRYPTION_KEY`. |
 | `ContractDocumentAvailability.java` | Disponibilité du dépôt | Indique si ClamAV et la clé sont opérationnels. |
 | `ContractEvent.java` / `ContractEventRepository.java` | Historique du contrat | Consultations, modifications, dépôts. |
-| `ContractPayload.java` | Corps JSON d'un contrat | Validation des champs. |
-| `ContractResponse.java` | Réponse JSON d'un contrat | |
+| `ContractPayload.java` | Corps JSON d'un contrat | Validation des champs communs et des données personnalisées du modèle. |
+| `ContractResponse.java` | Réponse JSON d'un contrat | Retourne également les données du modèle pour l'aperçu et la modification. |
 | `ContractDocumentResponse.java` | Réponse JSON d'un document | |
 | `ContractEmployeeResponse.java` | Réponse JSON d'un employé | |
-| `ContractService.java` | Logique métier | Le comptable crée, modifie et archive les contrats ; un employé consulte son propre contrat ; l'administrateur n'a pas accès aux contrats. Les PDF sont analysés par ClamAV et chiffrés. |
+| `ContractService.java` | Logique métier | Le comptable crée, modifie et archive les contrats ; un employé consulte son propre contrat ; l'administrateur n'a pas accès aux contrats. Les PDF signés sont analysés par ClamAV et chiffrés. |
 | `ContractController.java` | Endpoints REST `/api/contracts` | Liste selon le rôle, création, modification, archivage, documents, dépôt, téléchargement, historique, disponibilité. |
 
 ### 3.6 Base de données (`resources/db/migration/`)
@@ -209,6 +210,7 @@ Scripts Flyway exécutés au démarrage, dans l'ordre :
 | `V21__drop_cash_requests_estimated_amount.sql` | Retire l'ancienne colonne de montant estimé si elle existe. |
 | `V22__normalize_account_status_and_timestamps.sql` | Remplace l'ancien statut `APPROVED` par `ACTIVE` et aligne les dates PostgreSQL sur Java `Instant`. |
 | `V23__employee_directory_and_activation.sql` | Ajoute la séquence de matricules, l'archivage non destructif, les photos, les jetons d'activation et les événements d'audit d'application. |
+| `V24__add_contract_template_data.sql` | Ajoute les données JSONB propres aux modèles de contrat. |
 
 **Important :** ne modifiez pas une migration Flyway déjà appliquée. En cas de checksum différent, Flyway bloque le démarrage ; restaurez d'abord le fichier historique exact ou ajoutez une migration ultérieure. `flyway repair` ne doit être envisagé qu'après sauvegarde et vérification de la base. Les bases historiques sans table Flyway sont baselinées en V15.
 
@@ -283,7 +285,7 @@ Dossier : `frontend/src/`
 | Fichier | Rôle | Spécialité |
 |---|---|---|
 | `main.jsx` | Point d'entrée React | Monte l'application dans `#root`. |
-| `App.jsx` | Composant racine | Gère la session (vérification au démarrage), l'utilisateur connecté, la page active, la déconnexion. |
+| `App.jsx` | Composant racine | Gère la session et la navigation ; transmet l’identifiant d’une demande pour ouvrir la page correspondante et la positionner directement. |
 | `app/useTheme.js` | Préférence d'apparence | Gère les modes clair, sombre et système ; mémorise le choix dans le navigateur. Le mode clair est utilisé par défaut. |
 | `styles/visual-system.css` | Système visuel commun | Centralise les surfaces, couleurs et ajustements des thèmes pour l'ensemble des pages. |
 | `app/navigation.js` | Configuration de navigation | Définit les groupes et items du menu selon les rôles, dont les journaux réservés à l'administrateur. |
@@ -306,7 +308,8 @@ Dossier : `frontend/src/`
 | Fichier | Rôle | Spécialité |
 |---|---|---|
 | `features/auth/LoginPage.jsx` | Écran de connexion | Formulaire e-mail/mot de passe stylé, bouton accessible pour afficher/masquer le mot de passe et choix de profil pour les comptes à double accès. |
-| `features/auth/AccountActivationPage.jsx` | Activation d'un compte | Vérifie le jeton reçu par e-mail et permet à l'employé de choisir son mot de passe. |
+| `features/auth/AccountActivationPage.jsx` | Activation d'un compte | Vérifie le jeton reçu dans le lien remis par l'administrateur et permet à l'employé de choisir son mot de passe. |
+| `features/signature/SignaturePage.jsx` | Page « Ma signature » | Permet de dessiner une signature ou de déposer une image ; la signature enregistrée est automatiquement apposée sur les visas de son propriétaire. |
 
 ### 4.4 Tableau de bord (`dashboard/`)
 
@@ -321,16 +324,16 @@ Dossier : `frontend/src/`
 
 | Fichier | Rôle | Spécialité |
 |---|---|---|
-| `AccountsPage.jsx` | Annuaire et organigramme | Annuaire filtrable, photos, tiroirs, actions par rôle et arborescence N+1/N+2 dynamique. |
+| `AccountsPage.jsx` | Annuaire et organigramme | Annuaire filtrable, photos, tiroirs, actions par rôle, arborescence N+1/N+2 et création de contrat avec formulaire adapté au type. |
 
 ### Création administrative, matricules et hiérarchie
 
 1. Seul un administrateur crée un compte depuis **Ressources humaines → Employés → +**. Le comptable ne crée ni ne modifie les comptes.
 2. Le matricule est généré côté serveur : séquence globale sur trois chiffres, préfixe `DIGIN` et code département (DEV=`D`, RH=`R`, Chef de projet=`P`, Comptabilité=`C`). Les autres départements connus utilisent leur première lettre normalisée. L'identifiant n'est jamais saisi ni modifié manuellement.
 3. L'adresse e-mail doit appartenir au domaine `@diginfactory.com`. La photo JPEG/PNG est facultative et plafonnée à 3 Mo.
-4. Le compte est créé en attente d'activation. Un courriel contient l'identifiant, le matricule et un lien à usage unique valable 24 heures ; il ne contient aucun mot de passe. L'employé choisit un mot de passe d'au moins 12 caractères sur la page d'activation. Si l'e-mail d'un compte encore en attente est modifié, l'ancien jeton est remplacé et une nouvelle invitation est envoyée.
+4. Le compte est créé en attente d'activation et apparaît dans l'onglet **À activer**. L'API remet à l'administrateur un lien à usage unique valable 24 heures ; aucun courriel n'est envoyé et aucun mot de passe ne figure dans le lien. L'administrateur copie et transmet le lien à l'employé par un canal privé. L'employé choisit un mot de passe d'au moins 12 caractères sur la page d'activation, accessible même si une session administrateur est ouverte dans le navigateur. En base, seul le SHA-256 du jeton est stocké ; le jeton est supprimé après activation et remplacé lorsqu'un nouveau lien est généré. L'administrateur peut en générer un autre depuis l'onglet **À activer**. Si l'e-mail d'un compte encore en attente est modifié, un nouveau lien est généré. Les comptes déjà actifs conservent leur accès et leur mot de passe ; les comptes encore en attente peuvent être activés avec un nouveau lien.
 5. La hiérarchie n'est pas un processus d'approbation de création : pour les comptes opérationnels, l'administrateur définit les rattachements N+1/N+2, avec le N+2 égal au N+1 du N+1. Le Directeur général et l'administrateur n'ont pas de rattachement opérationnel.
-6. La suppression depuis l'annuaire archive le compte sans effacer ses demandes ni son historique. La réactivation d'un compte déjà activé restaure l'accès ; si aucun mot de passe n'existe, le compte revient en attente et reçoit une nouvelle invitation.
+6. La suppression depuis l'annuaire archive le compte sans effacer ses demandes ni son historique. La réactivation d'un compte déjà activé restaure l'accès ; si aucun mot de passe n'existe, le compte revient en attente et un nouveau lien est présenté à l'administrateur.
 
 Les autorisations sont contrôlées côté serveur, pas seulement masquées dans l'interface. L'administrateur consulte les dossiers employés sans détail de contrat ; le comptable peut consulter le dossier et les contrats, mais pas gérer les comptes. Les tiroirs se ferment par **X** ou **Échap**, et non par clic sur le fond. L'organigramme est dynamique et signale les rattachements manquants ou cycliques.
 
@@ -348,7 +351,10 @@ Les autorisations sont contrôlées côté serveur, pas seulement masquées dans
 
 | Fichier | Rôle | Spécialité |
 |---|---|---|
-| `ContractsPage.jsx` | Page des contrats de travail | Gestion (création/modification/archivage) réservée au comptable ; consultation du contrat personnel pour l'employé ; aucun accès administrateur. Les pièces acceptées sont des PDF. |
+| `ContractsPage.jsx` | Page des contrats de travail | Formulaire adapté au stage, CDD ou CDI ; aperçu imprimable et sauvegardable en PDF ; dépôt de la version signée réservé au comptable. |
+| `ContractTemplateFields.jsx` | Champs des modèles | Champs Stage/CDD/CDI partagés entre la page Contrats et le formulaire de l'organigramme ; les valeurs sont envoyées dans `templateData`. |
+| `ContractTemplateDocument.jsx` | Modèles de contrat | Génère les modèles CDD, CDI et stage avec le logo et les couleurs DiginFactory, à partir des données sauvegardées. |
+| `contractPdfImport.js` | Import de contrat PDF | Extrait localement les textes sélectionnables pour préremplir les champs ; n’envoie pas le fichier au serveur. |
 
 ### 4.8 Composants partagés
 
@@ -370,6 +376,7 @@ Dossier : `backend/src/test/`
 |---|---|
 | `BackendApplicationTests.java` | Le contexte Spring démarre correctement. |
 | `accounts/AccountServiceTests.java` | Création de comptes, hiérarchie, désactivation, doublons et restauration d'un compte archivé sans mot de passe. |
+| `accounts/AccountActivationServiceTests.java` | Génération d'un lien, stockage du jeton haché, expiration et suppression après activation. |
 | `accounts/EmployeeIdentifierGeneratorTests.java` | Format global, codes département, département non listé et limite à trois chiffres. |
 | `cash/CashRequestControllerTests.java` | Circuit complet : création, validation N1/N2, montant, émission de bon numéroté, visas distincts, décaissement. |
 | `cash/CashRegularizationTests.java` | Régularisation : bons d'entrée, visas, autorisations, clôture. |
@@ -377,14 +384,14 @@ Dossier : `backend/src/test/`
 | `cash/SupportingDocumentEncryptionMigrationTests.java` | Migration de chiffrement des justificatifs. |
 | `contracts/ContractServiceTests.java` | Règles métier des contrats. |
 | `contracts/ContractDocumentCryptoTests.java` | Chiffrement/déchiffrement des PDF de contrat. |
-| `security/AuthControllerTests.java` | Réauthentification, signature PNG, accès interdit à l'administrateur. |
+| `security/AuthControllerTests.java` | Réauthentification, signature privée et refus d'une image déjà attribuée à un autre compte. |
 
 ---
 
 ## 6. Démarrage rapide
 
 1. Copier `backend/.env.example` → `backend/.env` et définir l'admin initial (e-mail + mot de passe ≥ 12 caractères).
-2. Dans `backend/.env`, renseigner les identifiants PostgreSQL. Pour envoyer les invitations de comptes, configurer aussi `MAIL_HOST`, `MAIL_PORT`, `MAIL_USERNAME`, `MAIL_PASSWORD`, `MAIL_FROM` et `APP_FRONTEND_URL`. Sans serveur SMTP ou expéditeur configuré, la création ou la réinvitation échoue explicitement et ne laisse pas de compte inaccessible.
+2. Dans `backend/.env`, renseigner les identifiants PostgreSQL et `APP_FRONTEND_URL`. Cette URL doit être accessible par les employés qui ouvriront les liens d'activation ; `localhost` ne convient qu'à un essai sur la même machine. Le serveur SMTP n'est pas nécessaire : l'administration transmet manuellement le lien généré.
 3. L'administrateur initial se configure via `APP_BOOTSTRAP_ADMIN_EMAIL` et `APP_BOOTSTRAP_ADMIN_PASSWORD` (12 caractères minimum), puis lancer `Set-Location backend; .\mvnw.cmd spring-boot:run` dans PowerShell (port 8081).
 4. Copier `frontend/.env.example` vers `frontend/.env` si nécessaire, puis démarrer le frontend avec `Set-Location frontend; npm run dev` (port 5173 ; proxy API vers 8081).
 5. Ouvrir `http://localhost:5173`.
@@ -409,7 +416,7 @@ BROUILLON → SOUMISE → (VALIDEE_N1 si N+1≠DG) → VALIDEE → MONTANT_ARRET
 - **En régularisation** : automatique le lendemain de la fin de mission ; saisie de justificatifs et émission de bons d'entrée pour solder le solde.
 - **Régularisée** : clôturée lorsque le solde est à zéro et qu'aucun justificatif n'attend le contrôle.
 
-Chaque visa requiert une signature PNG enregistrée, une nouvelle confirmation du mot de passe et un signataire différent. La réauthentification associe à la session l'identité et l'heure de confirmation ; l'API du visa consomme ces valeurs pour empêcher leur réutilisation. Le dépôt des justificatifs reste bloqué si ClamAV ou la clé de chiffrement ne sont pas opérationnels.
+Chaque visa requiert la signature PNG personnelle enregistrée sur le compte connecté, une nouvelle confirmation du mot de passe et un signataire différent. L'interface appose automatiquement cette signature enregistrée ; elle n'est plus choisie séparément pour chaque visa. Une même image ne peut pas être enregistrée ou utilisée par un autre compte. La signature peut être dessinée ou importée depuis la page « Ma signature ». La réauthentification associe à la session l'identité et l'heure de confirmation ; l'API du visa consomme ces valeurs pour empêcher leur réutilisation. Le dépôt des justificatifs reste bloqué si ClamAV ou la clé de chiffrement ne sont pas opérationnels.
 
 ---
 
@@ -460,7 +467,7 @@ Chaque visa requiert une signature PNG enregistrée, une nouvelle confirmation d
 
 - **Annuaire** : filtres par état, département, type de contrat et dates de création ; tiroir de dossier avec photo ; actions Ant Design ; archivage réversible et conservation des historiques. Les tiroirs se ferment par X ou Échap, pas par clic à l'extérieur.
 - **Matricule** : séquence globale `DIGIN` + trois chiffres + code département. Les codes convenus sont DEV=`D`, RH=`R`, Chef de projet=`P`, Comptabilité=`C` ; les autres services reçoivent leur initiale normalisée. Au-delà de 999, l'API renvoie une erreur explicite plutôt que de produire un format incorrect.
-- **Invitations** : seul l'administrateur crée les comptes. Les e-mails doivent finir par `@diginfactory.com`. Les photos JPEG/PNG sont facultatives (3 Mo maximum). Un jeton aléatoire, haché en base, permet de choisir le mot de passe pendant 24 heures ; aucun mot de passe ne part par e-mail. Une modification d'adresse d'un compte en attente déclenche une nouvelle invitation ; l'archivage invalide son jeton.
+- **Invitations** : seul l'administrateur crée les comptes. Les e-mails doivent finir par `@diginfactory.com`. Les photos JPEG/PNG sont facultatives (3 Mo maximum). Un jeton aléatoire, haché en base, permet de choisir le mot de passe pendant 24 heures ; l'administrateur copie le lien et le transmet par un canal privé, sans SMTP. Une modification d'adresse d'un compte en attente déclenche un nouveau lien ; l'archivage invalide son jeton.
 - **Contrats** : le comptable seul crée, modifie et archive les contrats ; un employé ne consulte que le sien ; l'administrateur n'accède pas aux contrats. L'archivage conserve les PDF et l'historique. Le dépôt accepte un PDF (10 Mo maximum), contrairement à une ancienne indication d'interface qui mentionnait aussi les photos.
 - **Caisse et journal** : un stepper présente demande, validations N+1/N+2, comptabilité, bon/visas et régularisation ; les trois visas du bon sont marqués séparément. La consultation du journal d'activité est réservée à l'administrateur côté API et menu.
 - **Vérification finale** : Flyway a validé V1–V23 sur `caisse_contrat_test`, appliqué V23, puis Hibernate a validé le schéma ; 43 tests Maven passent. Le build frontend passe. Oxlint conserve des avertissements React sur les effets d'autres pages et Vite signale un bundle JavaScript supérieur à 500 kB. Aucun de ces résultats ne prouve l'absence absolue de défaut en production.
@@ -476,7 +483,7 @@ Après correction du proxy Vite, qui doit cibler explicitement `127.0.0.1:8081`,
 5. Création d'une demande de caisse synthétique ; prévisualisation, brouillon et soumission réussis.
 6. Validation N+1 puis N+2 réussie ; les étapes sont visibles dans le stepper.
 7. Arrêt du montant à 150 000 FCFA et émission du bon n° 000002 en comptabilité.
-8. Trois visas distincts enregistrés : caisse, direction/N+2, puis bénéficiaire.
+8. L'ordre des visas est imposé dans l'application : Direction/N+2, Caisse, puis bénéficiaire.
 9. Décaissement enregistré avec origine BNI.
 10. Justificatif PNG de 50 000 FCFA téléversé par le bénéficiaire, puis accepté par la comptabilité.
 11. La mission de test a été ramenée à sa date de fin du jour dans `caisse_contrat_test` ; le redémarrage du backend l'a passée en `EN_REGULARISATION`.
@@ -530,9 +537,9 @@ Aucun script n'a attribué automatiquement un parrain à tous les comptes déjà
 
 ### Gestion des comptes et navigation
 
-- La création de comptes est une opération d'administration : le compte attend l'activation par e-mail. Le N+1 et le N+2 définissent la ligne hiérarchique ; ils ne valident pas la création du compte.
+- La création de comptes est une opération d'administration : le compte attend l'activation par un lien remis manuellement. Le N+1 et le N+2 définissent la ligne hiérarchique ; ils ne valident pas la création du compte.
 - Les opérations d'écriture (création, modification, suspension, archivage et réactivation) sont contrôlées côté serveur par le rôle administrateur, et pas seulement cachées dans l'interface.
-- L'annuaire exige une adresse `@diginfactory.com`. Le matricule est généré par séquence globale ; la photo est optionnelle. L'invitation contient un lien à usage unique et ne transmet jamais de mot de passe.
+- L'annuaire exige une adresse `@diginfactory.com`. Le matricule est généré par séquence globale ; la photo est optionnelle. Le lien d'activation à usage unique est présenté à l'administrateur pour remise à l'employé ; aucun mot de passe n'est placé dans ce lien.
 - Le comptable consulte l'annuaire et gère uniquement les contrats ; l'administrateur ne consulte pas les détails contractuels. L'archivage de compte ou contrat préserve l'historique.
 - Les comptes connectés autorisés peuvent consulter l'équipe et l'organigramme depuis le menu. L'accès à la consultation ne leur donne pas les droits de modification.
 - Un compte administrateur peut être créé ou modifié sans responsable opérationnel.
@@ -594,9 +601,9 @@ Lorsqu’il crée un compte, le backend :
 2. génère le matricule à partir d’une séquence en base ;
 3. vérifie les liens hiérarchiques N+1 et N+2 ;
 4. enregistre le compte en attente d’activation ;
-5. envoie une invitation par e-mail.
+5. crée un jeton aléatoire et renvoie le lien d'activation à l'administrateur.
 
-Le mot de passe n’est pas envoyé par e-mail. L’invitation contient un lien à usage unique, valable 24 heures. En base, le backend conserve **l’empreinte du jeton**, pas le jeton lisible. L’employé choisit son mot de passe en suivant le lien ; le backend le hache ensuite avant de le conserver. Ces règles sont notamment dans `AccountController.java`, `AccountService.java` et `AccountActivationService.java`.
+L’administrateur copie le lien et le transmet à l’employé par un canal privé. Le lien est à usage unique et valable 24 heures ; il ne contient aucun mot de passe. En base, le backend conserve **l’empreinte SHA-256 du jeton**, pas le jeton lisible. L’employé choisit son mot de passe en suivant le lien ; le backend le hache ensuite avant de le conserver. Si le lien expire ou est perdu, l’administrateur peut en générer un autre ; cela invalide le précédent. Ces règles sont notamment dans `AccountController.java`, `AccountService.java` et `AccountActivationService.java`.
 
 L’administrateur définit aussi les responsables de l’employé. Ce rattachement sert notamment à déterminer le circuit de validation d’une demande de caisse. Le backend s’assure que les responsables existent, sont actifs et que le N+2 correspond bien au supérieur du N+1. Ce n’est pas un circuit d’approbation du compte : les responsables n’ont pas à approuver la création de l’employé.
 
@@ -624,7 +631,7 @@ Le comptable fixe ensuite le montant définitif. Il ne s’agit pas seulement d�
 
 Une fois le montant arrêté, la comptabilité émet le bon. Le backend attribue un numéro à partir d’une séquence verrouillée en base afin d’éviter que deux bons reçoivent le même numéro. Il calcule aussi le montant en lettres.
 
-Trois personnes distinctes doivent ensuite apposer les visas prévus : **Direction, Caisse et bénéficiaire**. Pour chaque visa, le backend vérifie le rôle de la personne, sa signature enregistrée et une confirmation récente de son identité. Il conserve le visa et une copie de la signature utilisée.
+Trois personnes distinctes doivent ensuite apposer les visas dans cet ordre : **Direction, Caisse, puis bénéficiaire**. Le visa Caisse est impossible avant celui de la Direction, et le bénéficiaire intervient en dernier. Pour chaque visa, le backend vérifie le rôle de la personne, sa signature enregistrée et une confirmation récente de son identité. Il conserve le visa et une copie de la signature utilisée.
 
 La comptabilité peut enregistrer le décaissement seulement lorsque les trois visas sont présents. La date, l’origine des fonds et la personne qui enregistre l’opération sont conservées. Le système garde ainsi la trace du décaissement ; ce parcours décrit un **enregistrement dans l’application**, pas un ordre de virement bancaire automatique. Le détail est dans `CashVoucherService.java`.
 
@@ -640,7 +647,9 @@ La régularisation ne peut être clôturée que si le solde est nul, qu’aucun 
 
 ## 6. Les contrats de travail
 
-Le comptable crée et gère les contrats. Il peut déposer le PDF signé ; le backend vérifie le fichier, le fait analyser par l’antivirus, le chiffre et conserve ses versions ainsi que les événements associés.
+Le comptable choisit le type **Stage**, **CDD** ou **CDI** ; le formulaire affiche les champs adaptés au modèle fourni. Les données propres au modèle sont conservées en JSONB avec le contrat. L’aperçu inclut le logo et les couleurs DiginFactory et peut être imprimé ou enregistré en PDF depuis le navigateur. Après signature, le comptable peut déposer le PDF signé ; le backend vérifie le fichier, le fait analyser par l’antivirus, le chiffre et conserve ses versions ainsi que les événements associés. Les modèles restent à compléter et à faire valider par un juriste avant utilisation.
+
+Le comptable peut aussi déposer un contrat PDF existant dans la zone d’import : son texte est analysé dans le navigateur pour reconnaître le type, l’employé quand son nom correspond à un compte et les champs identifiables. Il faut relire et compléter les champs avant l’enregistrement. Le fichier importé sert au préremplissage et n’est ni transmis ni archivé automatiquement ; les PDF scannés sans texte sélectionnable ne sont pas reconnus et doivent être saisis manuellement.
 
 L’employé peut consulter son propre contrat, mais pas ceux des autres. L’administrateur ne consulte pas les détails des contrats. Ces contrôles se trouvent dans `ContractService.java`.
 

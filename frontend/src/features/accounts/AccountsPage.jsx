@@ -5,6 +5,7 @@ import {
   CheckCircleOutlined,
   CloseOutlined,
   CloudUploadOutlined,
+  CopyOutlined,
   DeleteOutlined,
   EditOutlined,
   EyeOutlined,
@@ -19,6 +20,7 @@ import { Tooltip } from 'antd'
 import {
   archiveAccount,
   createAccount,
+  createAccountActivationLink,
   getAccounts,
   getEmployeeDirectory,
   setAccountActive,
@@ -31,6 +33,7 @@ import {
   getContractSupervisors,
   updateContract,
 } from '../contracts/contractsApi'
+import ContractTemplateFields, { createEmptyContractTemplateData } from '../contracts/ContractTemplateFields'
 import './AccountsPage.css'
 
 const DEPARTMENTS = ['DEV', 'RH', 'Chef de projet', 'Comptabilité']
@@ -65,6 +68,7 @@ const CONTRACT_STATUS_LABELS = {
 }
 const DIRECTORY_TABS = [
   { id: 'ACTIVE', label: 'Employés actifs' },
+  { id: 'PENDING', label: 'À activer' },
   { id: 'SUSPENDED', label: 'Employés suspendus' },
   { id: 'ARCHIVED', label: 'Employés archivés' },
 ]
@@ -99,6 +103,7 @@ function emptyContractForm(employee) {
     monthlyBonusAmount: '',
     bonusDetails: '',
     otherBenefits: '',
+    templateData: createEmptyContractTemplateData(),
   }
 }
 
@@ -202,6 +207,7 @@ function AccountsPage({ currentUser }) {
   const [isSaving, setIsSaving] = useState(false)
   const [error, setError] = useState('')
   const [success, setSuccess] = useState('')
+  const [activationInvite, setActivationInvite] = useState(null)
   const [drawer, setDrawer] = useState(null)
   const [accountForm, setAccountForm] = useState(EMPTY_ACCOUNT_FORM)
   const [photoPreview, setPhotoPreview] = useState('')
@@ -342,9 +348,11 @@ function AccountsPage({ currentUser }) {
     return employees.filter((employee) => {
       const statusMatches = activeTab === 'ACTIVE'
         ? employee.status === 'ACTIVE'
-        : activeTab === 'SUSPENDED'
-          ? ['DISABLED', 'PENDING', 'REJECTED'].includes(employee.status)
-          : employee.status === 'ARCHIVED'
+        : activeTab === 'PENDING'
+          ? employee.status === 'PENDING'
+          : activeTab === 'SUSPENDED'
+            ? ['DISABLED', 'REJECTED'].includes(employee.status)
+            : employee.status === 'ARCHIVED'
       if (!statusMatches) return false
       if (departmentFilter && employee.department !== departmentFilter) return false
       if (contractFilter && employee.contractType !== contractFilter) return false
@@ -382,6 +390,7 @@ function AccountsPage({ currentUser }) {
   function openCreateDrawer() {
     setError('')
     setSuccess('')
+    setActivationInvite(null)
     setAccountForm(EMPTY_ACCOUNT_FORM)
     setPhotoPreview('')
     setIsPhotoDragging(false)
@@ -391,6 +400,7 @@ function AccountsPage({ currentUser }) {
   function openEditDrawer(employee) {
     setError('')
     setSuccess('')
+    setActivationInvite(null)
     const account = accounts.find((item) => item.id === employee.id)
     if (!account) {
       setError('Les informations hiérarchiques du compte ne sont pas disponibles.')
@@ -488,15 +498,24 @@ function AccountsPage({ currentUser }) {
     }
     try {
       if (drawer.account) {
-        await updateAccount(drawer.account.id, payload)
-        const resentInvitation = drawer.account.status === 'PENDING'
-          && drawer.account.email.toLocaleLowerCase('fr-FR') !== accountForm.email.trim().toLocaleLowerCase('fr-FR')
-        setSuccess(resentInvitation
-          ? 'Les informations ont été mises à jour et une nouvelle invitation a été envoyée.'
+        const updated = await updateAccount(drawer.account.id, payload)
+        setActivationInvite(updated.activationUrl ? {
+          email: updated.account.email,
+          employeeId: updated.account.employeeId,
+          url: updated.activationUrl,
+        } : null)
+        setSuccess(updated.activationUrl
+          ? 'Les informations ont été mises à jour. Copiez le nouveau lien et transmettez-le à l’employé.'
           : 'Les informations de l’employé ont été mises à jour.')
       } else {
-        await createAccount(payload)
-        setSuccess('Compte créé. Le matricule et le lien d’activation ont été envoyés à l’employé.')
+        const created = await createAccount(payload)
+        setActiveTab('PENDING')
+        setActivationInvite({
+          email: created.account.email,
+          employeeId: created.account.employeeId,
+          url: created.activationUrl,
+        })
+        setSuccess('Compte créé. Copiez le lien d’activation et transmettez-le à l’employé par un canal privé.')
       }
       closeDrawer()
       await loadPage()
@@ -521,20 +540,59 @@ function AccountsPage({ currentUser }) {
   }
 
   async function handleReactivate(employee) {
+    setError('')
+    setActivationInvite(null)
     try {
       const restored = await setAccountActive(employee.id, true)
-      setSuccess(restored.status === 'PENDING'
-        ? 'Compte restauré. Une nouvelle invitation d’activation a été envoyée.'
+      setActivationInvite(restored.activationUrl ? {
+        email: restored.account.email,
+        employeeId: restored.account.employeeId,
+        url: restored.activationUrl,
+      } : null)
+      setSuccess(restored.activationUrl
+        ? 'Compte restauré. Copiez le nouveau lien d’activation et transmettez-le à l’employé.'
         : 'Compte réactivé.')
+      setActiveTab(restored.activationUrl ? 'PENDING' : 'ACTIVE')
       await loadPage()
     } catch (reactivationError) {
       setError(reactivationError.message)
     }
   }
 
+  async function handleGenerateActivationLink(employee) {
+    setError('')
+    setSuccess('')
+    setActivationInvite(null)
+    try {
+      const invitation = await createAccountActivationLink(employee.id)
+      setActivationInvite({
+        email: invitation.account.email,
+        employeeId: invitation.account.employeeId,
+        url: invitation.activationUrl,
+      })
+      setSuccess('Nouveau lien généré. Le précédent lien ne fonctionne plus.')
+    } catch (activationError) {
+      setError(activationError.message)
+    }
+  }
+
+  async function handleCopyActivationLink() {
+    try {
+      if (!navigator.clipboard?.writeText) {
+        throw new Error('La copie automatique n’est pas disponible dans ce navigateur.')
+      }
+      await navigator.clipboard.writeText(activationInvite.url)
+      setError('')
+      setSuccess('Lien d’activation copié. Transmettez-le à l’employé par un canal privé.')
+    } catch {
+      setError('Copie automatique indisponible : sélectionnez le lien ci-dessous puis copiez-le.')
+    }
+  }
+
   function beginCreateContract(employee) {
     setContractForm({
       id: null,
+      requireTemplateFields: true,
       values: emptyContractForm(employee),
     })
     setDrawer((current) => ({ ...current, mode: 'contract-form' }))
@@ -543,6 +601,7 @@ function AccountsPage({ currentUser }) {
   function beginEditContract(employee, contract) {
     setContractForm({
       id: contract.id,
+      requireTemplateFields: Boolean(contract.templateData && Object.keys(contract.templateData).length > 0),
       values: {
         employeeId: contract.employeeId,
         type: contract.type,
@@ -558,9 +617,69 @@ function AccountsPage({ currentUser }) {
         monthlyBonusAmount: contract.monthlyBonusAmount?.toString() || '',
         bonusDetails: contract.bonusDetails || '',
         otherBenefits: contract.otherBenefits || '',
+        templateData: {
+          ...createEmptyContractTemplateData(),
+          ...(contract.templateData || {}),
+        },
       },
     })
     setDrawer((current) => ({ ...current, mode: 'contract-form' }))
+  }
+
+  function updateContractFormValue(field, value) {
+    setContractForm((current) => ({
+      ...current,
+      values: { ...current.values, [field]: value },
+    }))
+  }
+
+  function updateContractTemplateValue(field, value) {
+    setContractForm((current) => ({
+      ...current,
+      values: {
+        ...current.values,
+        templateData: { ...current.values.templateData, [field]: value },
+      },
+    }))
+  }
+
+  function updateContractSupervisor(supervisorId) {
+    const supervisor = contractSupervisors.find((item) => item.id === supervisorId)
+    setContractForm((current) => ({
+      ...current,
+      values: {
+        ...current.values,
+        supervisorId,
+        templateData: current.values.type === 'STAGE'
+          ? current.values.templateData
+          : {
+            ...current.values.templateData,
+            supervisorName: supervisor ? `${supervisor.firstName} ${supervisor.lastName}` : '',
+          },
+      },
+    }))
+  }
+
+  function changeContractType(type) {
+    setContractForm((current) => ({
+      ...current,
+      requireTemplateFields: current.requireTemplateFields || type !== current.values.type,
+      values: {
+        ...current.values,
+        type,
+        endDate: type === 'CDI' ? '' : current.values.endDate,
+        baseSalaryAmount: type === 'STAGE'
+          ? '0'
+          : current.values.type === 'STAGE' && current.values.baseSalaryAmount === '0'
+            ? ''
+            : current.values.baseSalaryAmount,
+        monthlyBonusAmount: type === 'STAGE' ? '' : current.values.monthlyBonusAmount,
+        templateData: {
+          ...createEmptyContractTemplateData(),
+          ...current.values.templateData,
+        },
+      },
+    }))
   }
 
   async function submitContract(event) {
@@ -572,8 +691,12 @@ function AccountsPage({ currentUser }) {
     const payload = {
       ...values,
       endDate: values.type === 'CDI' ? null : values.endDate || null,
-      baseSalaryAmount: values.baseSalaryAmount === '' ? null : Number(values.baseSalaryAmount),
-      monthlyBonusAmount: values.monthlyBonusAmount === '' ? null : Number(values.monthlyBonusAmount),
+      baseSalaryAmount: values.type === 'STAGE'
+        ? 0
+        : values.baseSalaryAmount === '' ? null : Number(values.baseSalaryAmount),
+      monthlyBonusAmount: values.type === 'STAGE' || values.monthlyBonusAmount === ''
+        ? null
+        : Number(values.monthlyBonusAmount),
     }
     try {
       if (contractForm.id) {
@@ -638,6 +761,26 @@ function AccountsPage({ currentUser }) {
 
       {error && <p className="accounts-message is-error" role="alert">{error}</p>}
       {success && <p className="accounts-message is-success" role="status">{success}</p>}
+      {activationInvite && (
+        <section className="accounts-message is-success activation-link-panel" aria-label="Lien d’activation">
+          <strong>Activation du compte</strong>
+          <p>
+            {activationInvite.email} · {activationInvite.employeeId}
+          </p>
+          <div className="activation-link-controls">
+            <input
+              aria-label="Lien d’activation à transmettre"
+              onFocus={(event) => event.currentTarget.select()}
+              readOnly
+              value={activationInvite.url}
+            />
+            <button className="employee-primary-button" onClick={handleCopyActivationLink} type="button">
+              <CopyOutlined aria-hidden="true" /> Copier le lien
+            </button>
+          </div>
+          <small>À transmettre par un canal privé. Usage unique, valable 24 heures.</small>
+        </section>
+      )}
 
       {canOpenDirectory && (
         <div className="employee-directory-tabs" role="tablist" aria-label="Section employés">
@@ -768,6 +911,13 @@ function AccountsPage({ currentUser }) {
                             {isAdmin && (
                               <>
                                 <IconAction title="Modifier" icon={EditOutlined} onClick={() => openEditDrawer(employee)} />
+                                {employee.status === 'PENDING' && (
+                                  <IconAction
+                                    title="Générer un lien d’activation"
+                                    icon={CopyOutlined}
+                                    onClick={() => handleGenerateActivationLink(employee)}
+                                  />
+                                )}
                                 {employee.status === 'ARCHIVED' || employee.status === 'DISABLED'
                                   ? <IconAction title="Réactiver" icon={CheckCircleOutlined} onClick={() => handleReactivate(employee)} />
                                   : <IconAction title="Supprimer" icon={DeleteOutlined} danger onClick={() => handleArchiveAccount(employee)} />}
@@ -954,7 +1104,7 @@ function AccountsPage({ currentUser }) {
                 <footer className="employee-drawer-footer">
                   <p>{drawer.account
                     ? 'La modification ne change pas le mot de passe de l’employé.'
-                    : 'Un courriel d’activation à usage unique sera envoyé à cette adresse.'}</p>
+                    : 'Un lien d’activation à usage unique sera affiché après la création pour être transmis à l’employé.'}</p>
                   <button className="employee-primary-button" disabled={isSaving} type="submit">
                     <SaveOutlined aria-hidden="true" />
                     {isSaving ? 'Enregistrement…' : drawer.account ? 'Enregistrer' : 'Créer le compte'}
@@ -1058,69 +1208,79 @@ function AccountsPage({ currentUser }) {
                   <ArrowLeftOutlined aria-hidden="true" /> Retour à l’employé
                 </button>
                 {error && <p className="accounts-message is-error" role="alert">{error}</p>}
-                <div className="employee-form-grid">
-                  <label>
-                    Type de contrat <b>*</b>
-                    <select required value={contractForm.values.type} onChange={(event) => setContractForm((current) => ({ ...current, values: { ...current.values, type: event.target.value } }))}>
-                      <option value="CDI">CDI</option><option value="CDD">CDD</option><option value="STAGE">Stage</option>
-                    </select>
-                  </label>
-                  <label>
-                    Date de début <b>*</b>
-                    <input required type="date" value={contractForm.values.startDate} onChange={(event) => setContractForm((current) => ({ ...current, values: { ...current.values, startDate: event.target.value } }))} />
-                  </label>
-                  {contractForm.values.type !== 'CDI' && (
+                <section className="employee-form-section employee-contract-core-section">
+                  <h3><span><FileProtectOutlined aria-hidden="true" /></span> Informations principales</h3>
+                  <div className="employee-form-grid">
                     <label>
-                      Date de fin <b>*</b>
-                      <input required type="date" value={contractForm.values.endDate} onChange={(event) => setContractForm((current) => ({ ...current, values: { ...current.values, endDate: event.target.value } }))} />
+                      Type de contrat <b>*</b>
+                      <select required value={contractForm.values.type} onChange={(event) => changeContractType(event.target.value)}>
+                        <option value="CDI">CDI</option><option value="CDD">CDD</option><option value="STAGE">Stage</option>
+                      </select>
                     </label>
-                  )}
-                  <label>
-                    Fonction <b>*</b>
-                    <input required maxLength={160} value={contractForm.values.jobTitle} onChange={(event) => setContractForm((current) => ({ ...current, values: { ...current.values, jobTitle: event.target.value } }))} />
-                  </label>
-                  <label>
-                    Département <b>*</b>
-                    <input required maxLength={160} value={contractForm.values.department} onChange={(event) => setContractForm((current) => ({ ...current, values: { ...current.values, department: event.target.value } }))} />
-                  </label>
-                  <label>
-                    Responsable <b>*</b>
-                    <select required value={contractForm.values.supervisorId} onChange={(event) => setContractForm((current) => ({ ...current, values: { ...current.values, supervisorId: event.target.value } }))}>
-                      <option value="">Choisir un responsable</option>
-                      {contractSupervisors.map((supervisor) => <option key={supervisor.id} value={supervisor.id}>{supervisor.firstName} {supervisor.lastName}</option>)}
-                    </select>
-                  </label>
-                  <label>
-                    Salaire mensuel (FCFA) <b>*</b>
-                    <input min="0" required step="1" type="number" value={contractForm.values.baseSalaryAmount} onChange={(event) => setContractForm((current) => ({ ...current, values: { ...current.values, baseSalaryAmount: event.target.value } }))} />
-                  </label>
-                  <label>
-                    Primes mensuelles (FCFA)
-                    <input min="0" step="1" type="number" value={contractForm.values.monthlyBonusAmount} onChange={(event) => setContractForm((current) => ({ ...current, values: { ...current.values, monthlyBonusAmount: event.target.value } }))} />
-                  </label>
-                  <label>
-                    Période d’essai
-                    <input maxLength={100} value={contractForm.values.probationPeriod} onChange={(event) => setContractForm((current) => ({ ...current, values: { ...current.values, probationPeriod: event.target.value } }))} />
-                  </label>
-                  <label>
-                    Lieu de travail
-                    <input maxLength={200} value={contractForm.values.workplace} onChange={(event) => setContractForm((current) => ({ ...current, values: { ...current.values, workplace: event.target.value } }))} />
-                  </label>
-                  <label className="employee-form-full">
-                    Détail des primes
-                    <textarea maxLength={2000} rows={2} value={contractForm.values.bonusDetails} onChange={(event) => setContractForm((current) => ({ ...current, values: { ...current.values, bonusDetails: event.target.value } }))} />
-                  </label>
-                  <label className="employee-form-full">
-                    Autres avantages
-                    <textarea maxLength={2000} rows={2} value={contractForm.values.otherBenefits} onChange={(event) => setContractForm((current) => ({ ...current, values: { ...current.values, otherBenefits: event.target.value } }))} />
-                  </label>
-                  <label className="employee-form-full">
-                    Notes internes
-                    <textarea maxLength={2000} rows={3} value={contractForm.values.internalNotes} onChange={(event) => setContractForm((current) => ({ ...current, values: { ...current.values, internalNotes: event.target.value } }))} />
-                  </label>
-                </div>
+                    <label>
+                      Date de début <b>*</b>
+                      <input required type="date" value={contractForm.values.startDate} onChange={(event) => updateContractFormValue('startDate', event.target.value)} />
+                    </label>
+                    {contractForm.values.type !== 'CDI' && (
+                      <label>
+                        Date de fin <b>*</b>
+                        <input required type="date" value={contractForm.values.endDate} onChange={(event) => updateContractFormValue('endDate', event.target.value)} />
+                      </label>
+                    )}
+                    <label>
+                      {contractForm.values.type === 'STAGE' ? 'Intitulé de la mission' : 'Fonction'} <b>*</b>
+                      <input required maxLength={160} value={contractForm.values.jobTitle} onChange={(event) => updateContractFormValue('jobTitle', event.target.value)} />
+                    </label>
+                    <label>
+                      {contractForm.values.type === 'STAGE' ? 'Service / direction d’accueil' : 'Département'} <b>*</b>
+                      <input required maxLength={160} value={contractForm.values.department} onChange={(event) => updateContractFormValue('department', event.target.value)} />
+                    </label>
+                    {contractForm.values.type !== 'STAGE' && (
+                      <>
+                        <label>
+                          Lieu de travail <b>*</b>
+                          <input required maxLength={200} value={contractForm.values.workplace} onChange={(event) => updateContractFormValue('workplace', event.target.value)} />
+                        </label>
+                        <label>
+                          Période d’essai <b>*</b>
+                          <input required maxLength={100} value={contractForm.values.probationPeriod} onChange={(event) => updateContractFormValue('probationPeriod', event.target.value)} />
+                        </label>
+                        <label>
+                          Salaire mensuel (FCFA) <b>*</b>
+                          <input min="0" required step="1" type="number" value={contractForm.values.baseSalaryAmount} onChange={(event) => updateContractFormValue('baseSalaryAmount', event.target.value)} />
+                        </label>
+                        <label>
+                          Primes fixes mensuelles (FCFA)
+                          <input min="0" step="1" type="number" value={contractForm.values.monthlyBonusAmount} onChange={(event) => updateContractFormValue('monthlyBonusAmount', event.target.value)} />
+                        </label>
+                        <label className="employee-form-full">
+                          Détail des primes et autres avantages
+                          <textarea maxLength={2000} rows={2} value={contractForm.values.bonusDetails} onChange={(event) => updateContractFormValue('bonusDetails', event.target.value)} />
+                        </label>
+                      </>
+                    )}
+                    <label>
+                      Responsable <b>*</b>
+                      <select required value={contractForm.values.supervisorId} onChange={(event) => updateContractSupervisor(event.target.value)}>
+                        <option value="">Choisir un responsable</option>
+                        {contractSupervisors.map((supervisor) => <option key={supervisor.id} value={supervisor.id}>{supervisor.firstName} {supervisor.lastName}</option>)}
+                      </select>
+                    </label>
+                    <label className="employee-form-full">
+                      Notes internes
+                      <textarea maxLength={2000} rows={3} value={contractForm.values.internalNotes} onChange={(event) => updateContractFormValue('internalNotes', event.target.value)} />
+                    </label>
+                  </div>
+                </section>
+                <ContractTemplateFields
+                  className="employee-contract-form-section"
+                  type={contractForm.values.type}
+                  templateData={contractForm.values.templateData}
+                  onChange={updateContractTemplateValue}
+                  requireFields={contractForm.requireTemplateFields}
+                />
                 <footer className="employee-drawer-footer">
-                  <p>Les documents signés se déposent après création du brouillon, depuis la page Contrats.</p>
+                  <p>Vérifiez les informations du modèle. Les PDF signés se déposent après l’enregistrement, depuis la page Contrats.</p>
                   <button className="employee-primary-button" disabled={isSaving} type="submit">
                     <SaveOutlined aria-hidden="true" /> {isSaving ? 'Enregistrement…' : 'Enregistrer le contrat'}
                   </button>

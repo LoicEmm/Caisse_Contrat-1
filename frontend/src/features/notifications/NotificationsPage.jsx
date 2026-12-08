@@ -39,6 +39,22 @@ export default function NotificationsPage({ currentUser, onNavigate }) {
     }
   }
 
+  async function handleOpenRequest(notification) {
+    if (!notification.readFlag) {
+      try {
+        await markNotificationRead(notification.id)
+        setNotifications((current) => current.map((item) => item.id === notification.id
+          ? { ...item, readFlag: true }
+          : item))
+      } catch (e) {
+        setError(e.message)
+        return
+      }
+    }
+
+    onNavigate?.('demandes', { requestId: notification.relatedRequestId })
+  }
+
   const unreadCount = notifications.filter((item) => !item.readFlag).length
 
   return (
@@ -70,7 +86,7 @@ export default function NotificationsPage({ currentUser, onNavigate }) {
               <p>{notification.message}</p>
               {notification.createdAt && <small>{dateTimeFormatter.format(new Date(notification.createdAt))}</small>}
               {notification.relatedRequestId && (
-                <button type="button" onClick={() => onNavigate?.('demandes', { requestId: notification.relatedRequestId })}>
+                <button type="button" onClick={() => handleOpenRequest(notification)}>
                   Consulter la demande
                 </button>
               )}

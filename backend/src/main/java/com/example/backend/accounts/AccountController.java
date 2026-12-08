@@ -119,22 +119,27 @@ public class AccountController {
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
     @Transactional
-    public AccountResponse create(
+    public AccountMutationResponse create(
             @Valid @RequestBody AccountPayload payload,
             Authentication authentication) {
-        EmployeePhotoService.Photo photo = photoService.decodeDataUrl(payload.photoDataUrl());
+        EmployeePhotoService.Photo photo = payload.photoDataUrl() == null || payload.photoDataUrl().isBlank()
+                ? null
+                : photoService.decodeDataUrl(payload.photoDataUrl());
         String employeeId = identifierGenerator.next(payload.department());
-        UserAccount account = activationService.createAndSendActivation(
+        AccountActivationService.ProvisionedAccount provisioned = activationService.createPendingAccount(
                 payload.toAccountRequest(employeeId),
                 photo);
+        UserAccount account = provisioned.account();
         auditEvents.recordAccountAction(authentication.getName(), "ACCOUNT_CREATED", account.getId(),
-                "Création et invitation par l’administration.");
-        return AccountResponse.from(account, service.hasDualProfile(account));
+                "Création du compte ; lien d’activation remis à l’administration.");
+        return new AccountMutationResponse(
+                AccountResponse.from(account, service.hasDualProfile(account)),
+                provisioned.activationUrl());
     }
 
     @PutMapping("/{id}")
     @Transactional
-    public AccountResponse update(
+    public AccountMutationResponse update(
             @PathVariable UUID id,
             @Valid @RequestBody AccountPayload payload,
             Authentication authentication) {
@@ -151,14 +156,17 @@ public class AccountController {
         if (payload.photoDataUrl() != null && !payload.photoDataUrl().isBlank()) {
             photoService.store(account, photoService.decodeDataUrl(payload.photoDataUrl()));
         }
+        String activationUrl = null;
         if (activationEmailChanged) {
-            activationService.resendActivation(account);
+            activationUrl = activationService.issueActivationLink(account);
         }
         auditEvents.recordAccountAction(authentication.getName(), "ACCOUNT_UPDATED", account.getId(),
                 activationEmailChanged
-                        ? "Mise à jour du compte en attente et nouvelle invitation envoyée."
+                        ? "Mise à jour du compte en attente et nouveau lien d’activation généré."
                         : "Mise à jour des informations ou de la hiérarchie.");
-        return AccountResponse.from(account, service.hasDualProfile(account));
+        return new AccountMutationResponse(
+                AccountResponse.from(account, service.hasDualProfile(account)),
+                activationUrl);
     }
 
     @PatchMapping("/{id}/deactivate")
@@ -176,16 +184,32 @@ public class AccountController {
 
     @PatchMapping("/{id}/reactivate")
     @Transactional
-    public AccountResponse reactivate(@PathVariable UUID id, Authentication authentication) {
+    public AccountMutationResponse reactivate(@PathVariable UUID id, Authentication authentication) {
         UserAccount reactivated = service.reactivate(id);
-        if (reactivated.getStatus() == AccountStatus.PENDING) {
-            activationService.resendActivation(reactivated);
-        }
+        String activationUrl = reactivated.getStatus() == AccountStatus.PENDING
+                ? activationService.issueActivationLink(reactivated)
+                : null;
         auditEvents.recordAccountAction(authentication.getName(), "ACCOUNT_REACTIVATED", id,
                 reactivated.getStatus() == AccountStatus.PENDING
-                        ? "Compte restauré en attente ; nouvelle invitation envoyée."
+                        ? "Compte restauré en attente ; nouveau lien d’activation généré."
                         : "Compte réactivé par l’administration.");
-        return AccountResponse.from(reactivated, service.hasDualProfile(reactivated));
+        return new AccountMutationResponse(
+                AccountResponse.from(reactivated, service.hasDualProfile(reactivated)),
+                activationUrl);
+    }
+
+    @PostMapping("/{id}/activation-link")
+    @Transactional
+    public AccountMutationResponse createActivationLink(
+            @PathVariable UUID id,
+            Authentication authentication) {
+        UserAccount account = service.get(id);
+        String activationUrl = activationService.issueActivationLink(account);
+        auditEvents.recordAccountAction(authentication.getName(), "ACCOUNT_ACTIVATION_LINK_CREATED", id,
+                "Nouveau lien d’activation généré à la demande de l’administration.");
+        return new AccountMutationResponse(
+                AccountResponse.from(account, service.hasDualProfile(account)),
+                activationUrl);
     }
 
     @DeleteMapping("/{id}")
